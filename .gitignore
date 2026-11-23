@@ -1,0 +1,6 @@
+/target
+/res
+/.vscode
+/.cargo
+/run.sh
+/wine-env.sh
