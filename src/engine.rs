@@ -2,11 +2,15 @@ use crate::proc::Proc;
 
 const GWORLD: usize = 0xB7A0398;
 const GNAMES: usize = 0xB544F40;
+const GOBJECTS: usize = 0xB613360;
+const CHUNK: usize = 0x10000;
+const ITEM_SZ: usize = 0x18;
 
 const OFF_OWNING_GAME_INSTANCE: usize = 0x0228; // UWorld
 const OFF_LOCAL_PLAYERS: usize = 0x0038; // UGameInstance (TArray: data ptr at +0)
 const OFF_PLAYER_CONTROLLER: usize = 0x0030; // UPlayer
 const OFF_ACK_PAWN: usize = 0x0358; // APlayerController
+const OBJ_OFF: usize = 0x8;
 
 impl Proc {
     pub fn fname(&self, base: usize, index: u32, number: u32) -> Option<String> {
@@ -37,6 +41,54 @@ impl Proc {
             s.push_str(&format!("_{}", number - 1));
         }
         Some(s)
+    }
+    pub fn fname_at(&self, base: usize, addr: usize) -> Option<String> {
+        self.u32(addr)
+            .zip(self.u32(addr + 4))
+            .and_then(|(i, n)| self.fname(base, i, n))
+            .filter(|s| s != "None")
+    }
+    pub fn gobject_by_index(&self, base: usize, idx: u32, serial: u32) -> Option<usize> {
+        let item = self.gobject_item(base, idx)?;
+        if self.u32(item + 0x10)? != serial {
+            return None;
+        } // stale slot
+        self.ptr(item + OBJ_OFF)
+    }
+
+    pub fn uobj_name(&self, base: usize, obj: usize) -> Option<String> {
+        self.fname_at(base, obj + 0x18) // UObject::NamePrivate
+    }
+    pub fn uobj_class_name(&self, base: usize, obj: usize) -> Option<String> {
+        self.ptr(obj + 0x10).and_then(|c| self.uobj_name(base, c)) // ClassPrivate
+    }
+    pub fn outer_chain(&self, base: usize, mut obj: usize) -> Vec<String> {
+        let mut v = vec![];
+        for _ in 0..8 {
+            if let Some(n) = self.uobj_name(base, obj) {
+                v.push(n);
+            }
+            match self.ptr(obj + 0x20) {
+                Some(o) => obj = o,
+                None => break,
+            }
+        }
+        v
+    }
+    fn gobject_item(&self, base: usize, idx: u32) -> Option<usize> {
+        let chunks = self.ptr(base + GOBJECTS)?;
+        let chunk = self.ptr(chunks + (idx as usize / CHUNK) * 8)?;
+        Some(chunk + (idx as usize % CHUNK) * ITEM_SZ)
+    }
+    /// TArray<FGameplayTag> at `addr`: { T* data, int32 num, int32 max }
+    pub fn read_tag_array(&self, base: usize, addr: usize) -> Vec<String> {
+        let num = self.u32(addr + 8).unwrap_or(0).min(32) as usize;
+        let Some(data) = self.ptr(addr) else {
+            return vec![];
+        };
+        (0..num)
+            .filter_map(|i| self.fname_at(base, data + i * 8))
+            .collect()
     }
 }
 

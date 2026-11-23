@@ -4,9 +4,24 @@ use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, 
 use crate::proc::{Proc, find_module, find_pid};
 use crate::state::State;
 
+macro_rules! log_diff {
+    ($new:expr, $old:expr, $($field:ident),+ $(,)?) => {
+        if $new == $old {
+            return;
+        }
+        println!("--- {} ---", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+        $(
+            if $new.$field != $old.$field {
+                println!("{}: {:?} -> {:?}", stringify!($field), $old.$field, $new.$field);
+            }
+        )+
+    };
+}
+
 pub mod engine;
 pub mod fishing;
 pub mod palia;
+pub mod player;
 pub mod proc;
 pub mod state;
 
@@ -17,12 +32,17 @@ fn run(pid: u32, base: usize) -> windows::core::Result<()> {
     let p = Proc(h);
 
     let mut last: State = State::default();
+    let mut cached_water_body: Option<fishing::WaterBody> = None;
     loop {
         match State::read(&p, base) {
             None => continue,
             Some(state) => {
                 // state.fishing.log_diff(&last.fishing);
-                state.fishing.log_catches(&last.fishing);
+                // state.player.log_diff(&last.player);
+                if state.fishing.water_body != None {
+                    cached_water_body = state.fishing.water_body.clone();
+                }
+                state.fishing.log_catches(&last.fishing, &cached_water_body);
                 last = state;
             }
         }

@@ -10,9 +10,10 @@ const VS_FISH_BP: usize = 0x98;
 const OFF_START_PARAMS: usize = 0x07E0; // UFishingComponent::StartFishingParams
 const SFP_FISH_TO_CATCH: usize = 0x0008; // FStartFishingParams::FishToCatch
 const FMC_FISH_RARITY: usize = 0x0314; // UFishMinigameConfig::FishRarity
-const FMC_REWARD: usize = 0x00C0; // UFishMinigameConfig::Reward
-const QRC_LOOT: usize = 0x0078; // FQuestRewardConfig::Loot
-const OFF_ROW_NAME: usize = 0x0008; // FDataTableRowHandle::RowName
+
+const OFF_WB_CONFIG: usize = 0xD0; // UValeriaWaterBodyComponent::FishMinigameWaterBodyConfig
+const OFF_WB_TAG: usize = 0x248; // UFishMinigameWaterBodyConfig::WaterBodyTag
+const OFF_WB_VARIANTS: usize = 0x1D8; // UFishMinigameWaterBodyConfig::VariantsToApply
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, PartialOrd, Ord, TryFromPrimitive)]
 #[repr(u8)]
@@ -42,12 +43,21 @@ pub enum FishingResult {
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, PartialOrd, Ord, Default)]
+pub struct WaterBody {
+    map: String,
+    kind: String,
+    actor: String,
+    info: WaterBodyInfo,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, PartialOrd, Ord, Default)]
 pub struct FishingState {
     pub action: Option<FishingAction>,
     pub result: Option<FishingResult>,
     pub fish_blueprint: Option<String>,
     pub fish_rarity: Option<ItemRarity>,
-    pub loot_name: Option<String>,
+    pub fish_variants: Vec<String>,
+    pub water_body: Option<WaterBody>,
 }
 
 impl FishingState {
@@ -71,50 +81,52 @@ impl FishingState {
             .ptr(comp + OFF_START_PARAMS + SFP_FISH_TO_CATCH)
             .and_then(|ptr| p.byte(ptr + FMC_FISH_RARITY))
             .and_then(|b| ItemRarity::try_from(b).ok());
-        let loot_name = p
-            .ptr(comp + OFF_START_PARAMS + SFP_FISH_TO_CATCH) // UFishMinigameConfig*
-            .and_then(|config| {
-                let a = config + FMC_REWARD + QRC_LOOT + OFF_ROW_NAME; // FName, inline
-                p.u32(a).zip(p.u32(a + 4))
-            })
-            .and_then(|(i, n)| p.fname(base, i, n));
+        let fish_variants = p.read_tag_array(base, comp + 0xF0 + 0xC0);
+        let water_body = read_water_body(p, base, comp);
         Some(Self {
             action,
             result,
             fish_blueprint: fish_bp_name,
             fish_rarity,
-            loot_name,
+            fish_variants,
+            water_body,
         })
     }
     pub fn log_diff(&self, last: &Self) {
-        if self.action != last.action {
-            println!("Action: {:?} -> {:?}", last.action, self.action);
-        }
-        if self.result != last.result {
-            println!("Result: {:?} -> {:?}", last.result, self.result);
-        }
-        if self.fish_blueprint != last.fish_blueprint {
-            println!(
-                "Fish: {:?} -> {:?}",
-                last.fish_blueprint, self.fish_blueprint
-            );
-        }
-        if self.fish_rarity != last.fish_rarity {
-            println!("Rarity: {:?} -> {:?}", last.fish_rarity, self.fish_rarity);
-        }
-        if self.loot_name != last.loot_name {
-            println!("Loot Name: {:?} -> {:?}", last.loot_name, self.loot_name);
-        }
+        log_diff!(
+            self,
+            last,
+            action,
+            result,
+            fish_blueprint,
+            fish_rarity,
+            fish_variants,
+            water_body
+        );
     }
-    pub fn log_catches(&self, last: &Self) {
+    pub fn log_catches(&self, last: &Self, last_known_water_body: &Option<WaterBody>) {
         if self.result == last.result {
             return;
         }
         let timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
         let fish_name = self.fish_blueprint.clone().unwrap_or("Unknown".to_string());
+        let is_starred = last
+            .fish_variants
+            .iter()
+            .any(|v| v == "Variant.StarQuality");
+        let water_body_config_asset = last_known_water_body
+            .as_ref()
+            .and_then(|b| b.info.config_asset.clone())
+            .unwrap_or("Unknown".to_string());
         match self.result {
             Some(FishingResult::Success) => {
-                println!("[{}] Caught: {:?}!", timestamp, fish_name);
+                println!(
+                    "[{}] Caught: {:?} {} from {:?}",
+                    timestamp,
+                    fish_name,
+                    if is_starred { "*" } else { "" },
+                    water_body_config_asset
+                );
             }
             Some(FishingResult::Failure) => {
                 println!("[{}] Failed: {:?}", timestamp, fish_name);
@@ -130,5 +142,55 @@ impl FishingState {
             }
             _ => {}
         }
+    }
+}
+
+fn read_water_body(p: &Proc, base: usize, comp: usize) -> Option<WaterBody> {
+    let (i, s) = p.u32(comp + 0x8E8).zip(p.u32(comp + 0x8E8 + 4))?;
+    if i == 0 && s == 0 {
+        return None;
+    }
+
+    let wb_comp = p.gobject_by_index(base, i, s)?;
+    let actor = p.ptr(wb_comp + 0x20)?; // component's Outer = owning actor
+    let level = p.ptr(actor + 0x20)?; // PersistentLevel (or a sublevel)
+    let world = p.ptr(level + 0x20)?; // Village_Root
+
+    let class = p.uobj_class_name(base, actor)?; // e.g. "BP_WaterBody_Lake_C"
+    let kind = class.to_string();
+    let body_info = read_water_body_info(p, base, wb_comp);
+
+    Some(WaterBody {
+        map: p.uobj_name(base, world)?,
+        kind,
+        actor: p.uobj_name(base, actor)?,
+        info: body_info,
+    })
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, PartialOrd, Ord, Default)]
+struct WaterBodyInfo {
+    config_asset: Option<String>, // asset name from the soft ptr, always available
+    tag: Option<String>,          // the gameplay tag, if the config object was found
+    variants: Option<Vec<String>>,
+}
+
+fn read_water_body_info(p: &Proc, base: usize, wb_comp: usize) -> WaterBodyInfo {
+    let sp = wb_comp + OFF_WB_CONFIG;
+    let config_asset = p.fname_at(base, sp + 0x10);
+
+    // 1. fast path: the weak pointer is already resolved
+    let config_obj = p
+        .u32(sp)
+        .zip(p.u32(sp + 4))
+        .filter(|&(i, s)| i != 0 || s != 0)
+        .and_then(|(i, s)| p.gobject_by_index(base, i, s));
+
+    let tag = config_obj.and_then(|c| p.fname_at(base, c + OFF_WB_TAG));
+    let variants = config_obj.map(|c| p.read_tag_array(base, c + OFF_WB_VARIANTS));
+    WaterBodyInfo {
+        config_asset,
+        tag,
+        variants,
     }
 }
