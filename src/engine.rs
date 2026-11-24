@@ -11,6 +11,8 @@ const OFF_LOCAL_PLAYERS: usize = 0x0038; // UGameInstance (TArray: data ptr at +
 const OFF_PLAYER_CONTROLLER: usize = 0x0030; // UPlayer
 const OFF_ACK_PAWN: usize = 0x0358; // APlayerController
 const OBJ_OFF: usize = 0x8;
+const OFF_PERSISTENT_LEVEL: usize = 0x0030; // UWorld::PersistentLevel
+const OFF_LEVEL_ACTORS: usize = 0x00A0; // ULevel::Actors
 
 impl Proc {
     pub fn fname(&self, base: usize, index: u32, number: u32) -> Option<String> {
@@ -89,6 +91,32 @@ impl Proc {
         (0..num)
             .filter_map(|i| self.fname_at(base, data + i * 8))
             .collect()
+    }
+    pub fn find_actor_by_class(&self, base: usize, world: usize, needle: &str) -> Option<usize> {
+        let level = self.ptr(world + OFF_PERSISTENT_LEVEL)?;
+        let arr = level + OFF_LEVEL_ACTORS;
+        let num = self.u32(arr + 8)? as usize;
+        if num == 0 || num > 200_000 {
+            return None;
+        }
+        let data = self.ptr(arr)?;
+        let buf = self.read_vec(data, num * 8)?; // one bulk read
+        for i in 0..num {
+            let a = u64::from_le_bytes(buf[i * 8..i * 8 + 8].try_into().unwrap()) as usize;
+            if a < 0x10000 {
+                continue;
+            }
+            if self
+                .uobj_class_name(base, a)
+                .is_some_and(|c| c.contains(needle))
+            {
+                return Some(a);
+            }
+        }
+        None
+    }
+    pub fn world(&self, base: usize) -> Option<usize> {
+        self.ptr(base + GWORLD)
     }
 }
 

@@ -1,6 +1,10 @@
 use num_enum::TryFromPrimitive;
 
-use crate::{engine::resolve_pawn, palia::ItemRarity, proc::Proc};
+use crate::{
+    engine::resolve_pawn,
+    palia::{ItemRarity, game_clock},
+    proc::Proc,
+};
 
 const OFF_FISHING: usize = 0x9F8; // AValeriaCharacter::Fishing
 
@@ -104,11 +108,17 @@ impl FishingState {
             water_body
         );
     }
-    pub fn log_catches(&self, last: &Self, last_known_water_body: &Option<WaterBody>) {
+    pub fn log_catches(
+        &self,
+        last: &Self,
+        last_known_water_body: &Option<WaterBody>,
+        current_time: &Option<f32>,
+    ) {
         if self.result == last.result {
             return;
         }
         let timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+        let game_clock = current_time.map(game_clock).unwrap_or((0, 0));
         let fish_name = self.fish_blueprint.clone().unwrap_or("Unknown".to_string());
         let is_starred = last
             .fish_variants
@@ -118,27 +128,28 @@ impl FishingState {
             .as_ref()
             .and_then(|b| b.info.config_asset.clone())
             .unwrap_or("Unknown".to_string());
+        let combined_timestamp = format!("{}/{:02}:{:02}", timestamp, game_clock.0, game_clock.1);
         match self.result {
             Some(FishingResult::Success) => {
                 println!(
                     "[{}] Caught: {:?} {} from {:?}",
-                    timestamp,
+                    combined_timestamp,
                     fish_name,
                     if is_starred { "*" } else { "" },
                     water_body_config_asset
                 );
             }
             Some(FishingResult::Failure) => {
-                println!("[{}] Failed: {:?}", timestamp, fish_name);
+                println!("[{}] Failed: {:?}", combined_timestamp, fish_name);
             }
             Some(FishingResult::Cancelled) => {
-                println!("[{}] Fishing cancelled.", timestamp);
+                println!("[{}] Fishing cancelled.", combined_timestamp);
             }
             Some(FishingResult::CancelledCast) => {
-                println!("[{}] Cast cancelled.", timestamp);
+                println!("[{}] Cast cancelled.", combined_timestamp);
             }
             Some(FishingResult::EmptyHanded) => {
-                println!("[{}] Caught nothing.", timestamp);
+                println!("[{}] Caught nothing.", combined_timestamp);
             }
             _ => {}
         }

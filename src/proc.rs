@@ -21,6 +21,9 @@ impl Proc {
         }
         (n == N).then_some(buf)
     }
+    pub fn f32(&self, addr: usize) -> Option<f32> {
+        self.read::<4>(addr).map(f32::from_le_bytes)
+    }
     pub fn f64(&self, addr: usize) -> Option<f64> {
         self.read::<8>(addr).map(f64::from_le_bytes)
     }

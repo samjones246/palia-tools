@@ -12,7 +12,7 @@ const OFF_METADATA: usize = 0x0030; // FValeriaItem::Metadata
 const OFF_QUALITY_STARS: usize = 0x0001; // FValeriaItemMetadata::QualityStars
 const ITEM_STRIDE: usize = 0x0058; // FValeriaItem
 
-#[derive(Debug, PartialEq, Eq, Clone, PartialOrd, Ord, Default)]
+#[derive(Debug, PartialEq, Clone, Default)]
 pub struct PlayerState {
     pub storage: Option<Vec<StoredItem>>,
 }
@@ -30,10 +30,34 @@ impl PlayerState {
         let pawn = resolve_pawn(p, base)?;
         let mut row_cache = HashMap::new();
         let storage = read_storage(p, base, pawn, &mut row_cache);
+
         Some(Self { storage })
     }
     pub fn log_diff(&self, last: &Self) {
         log_diff!(self, last, storage);
+    }
+    pub fn log_top_storage(&self, n: usize) {
+        let mut items: Vec<&StoredItem> = self.storage.iter().flatten().collect();
+        items.sort_by(|a, b| b.amount.cmp(&a.amount));
+
+        println!(
+            "{}",
+            items
+                .iter()
+                .take(n)
+                .map(|it| format!(
+                    "{:>5}  {}{}",
+                    it.amount,
+                    it.name
+                        .as_ref()
+                        .or(it.asset.as_ref())
+                        .as_deref()
+                        .unwrap_or(&"?".to_string()),
+                    if it.is_starred { "*" } else { "" },
+                ))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
     }
 }
 
