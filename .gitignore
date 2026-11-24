@@ -5,3 +5,4 @@
 /run.sh
 /wine-env.sh
 *.log
+*.db

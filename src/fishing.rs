@@ -2,8 +2,8 @@ use num_enum::TryFromPrimitive;
 
 use crate::{
     engine::resolve_pawn,
-    fishing::FishingResult::Success,
-    palia::{ItemRarity, game_clock},
+    logger::{CatchEvent, Logger},
+    palia::{ItemRarity, TimePeriod},
     proc::Proc,
 };
 
@@ -36,9 +36,10 @@ pub enum FishingAction {
     Catching,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy, PartialOrd, Ord, TryFromPrimitive)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, PartialOrd, Ord, TryFromPrimitive, Default)]
 #[repr(u8)]
 pub enum FishingResult {
+    #[default]
     None,
     Success,
     Failure,
@@ -68,13 +69,11 @@ pub struct FishingState {
 #[derive(Default)]
 pub struct FishingCache {
     pub water_body: Option<WaterBody>,
-    pub bait_consumed: BaitType,
+    pub bait_consumed: Option<BaitType>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub enum BaitType {
-    #[default]
-    None,
     Worm,
     GlowWorm,
 }
@@ -126,13 +125,17 @@ impl FishingState {
             water_body
         );
     }
-    pub fn log_catches(&self, last: &Self, cache: &mut FishingCache, current_time: &Option<f32>) {
+    pub fn log_catches(
+        &self,
+        last: &Self,
+        cache: &mut FishingCache,
+        current_time: &Option<f32>,
+        current_time_period: &Option<TimePeriod>,
+        logger: &Logger,
+    ) {
         if self.result == last.result {
             return;
         }
-        let timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
-        let game_clock = current_time.map(game_clock).unwrap_or((0, 0));
-        let fish_name = self.fish_blueprint.clone().unwrap_or("Unknown".to_string());
         let is_starred = last
             .fish_variants
             .iter()
@@ -140,22 +143,24 @@ impl FishingState {
         let water_body_config_asset = cache
             .water_body
             .as_ref()
-            .and_then(|b| b.info.config_asset.clone())
-            .unwrap_or("Unknown".to_string());
-        let combined_timestamp = format!("{}/{:02}:{:02}", timestamp, game_clock.0, game_clock.1);
+            .and_then(|b| b.info.config_asset.clone());
         match self.result {
             Some(FishingResult::Success) | Some(FishingResult::Failure) => {
-                let is_success = self.result == Some(FishingResult::Success);
-                println!(
-                    "[{}] {}: {:?} {} from {:?}, bait: {:?}",
-                    combined_timestamp,
-                    if is_success { "Caught" } else { "Failed" },
-                    fish_name,
-                    if is_starred { "*" } else { "" },
-                    water_body_config_asset,
-                    cache.bait_consumed,
-                );
-                cache.bait_consumed = BaitType::None
+                let ev = CatchEvent {
+                    timestamp_ms: CatchEvent::now_ms(),
+                    outcome: format!("{:?}", self.result.unwrap()),
+                    fish_asset: self.fish_blueprint.clone(),
+                    is_starred: Some(is_starred),
+                    bait: cache.bait_consumed.as_ref().map(|b| format!("{b:?}")),
+                    water_body: water_body_config_asset,
+                    game_time: *current_time,
+                    time_period: current_time_period.as_ref().map(|p| format!("{p:?}")),
+                };
+                println!("{}", ev.describe());
+                if let Err(e) = logger.log_catch(&ev) {
+                    eprintln!("log failed: {e}");
+                }
+                cache.bait_consumed = None;
             }
             _ => {}
         }

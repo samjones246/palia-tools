@@ -2,6 +2,7 @@ use std::{thread, time::Duration};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
 
 use crate::fishing::{BaitType, FishingAction};
+use crate::logger::Logger;
 use crate::proc::{Proc, find_module, find_pid};
 use crate::state::{State, StateCache};
 
@@ -27,6 +28,7 @@ macro_rules! log_diff {
 
 pub mod engine;
 pub mod fishing;
+pub mod logger;
 pub mod palia;
 pub mod player;
 pub mod proc;
@@ -41,6 +43,7 @@ fn run(pid: u32, base: usize) -> windows::core::Result<()> {
 
     let mut last: State = State::default();
     let mut cache: StateCache = StateCache::default();
+    let logger = Logger::open("Z:/Users/samjo/repos/palia-tools/fish.db").expect("open db");
     // let mut logged_storage = false;
     loop {
         match State::read(&p, base, &mut cache) {
@@ -50,15 +53,17 @@ fn run(pid: u32, base: usize) -> windows::core::Result<()> {
                 // state.player.log_diff(&last.player);
                 if state.fishing.action != Some(FishingAction::Inactive) {
                     if state.player.glow_worm_count < last.player.glow_worm_count {
-                        cache.fishing.bait_consumed = BaitType::GlowWorm;
+                        cache.fishing.bait_consumed = Some(BaitType::GlowWorm);
                     } else if state.player.worm_count < last.player.worm_count {
-                        cache.fishing.bait_consumed = BaitType::Worm;
+                        cache.fishing.bait_consumed = Some(BaitType::Worm);
                     }
                 }
                 state.fishing.log_catches(
                     &last.fishing,
                     &mut cache.fishing,
                     &state.world.current_time,
+                    &state.world.current_time_period,
+                    &logger,
                 );
                 // if !logged_storage && state.player.storage != None {
                 //     let hits = state.player.search_storage("worm");
