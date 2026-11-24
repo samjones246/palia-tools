@@ -34,7 +34,6 @@ fn run(pid: u32, base: usize) -> windows::core::Result<()> {
 
     let mut last: State = State::default();
     let mut cache: StateCache = StateCache::default();
-    let mut cached_water_body: Option<fishing::WaterBody> = None;
     // let mut logged_storage = false;
     loop {
         match State::read(&p, base, &mut cache) {
@@ -42,14 +41,9 @@ fn run(pid: u32, base: usize) -> windows::core::Result<()> {
             Some(state) => {
                 // state.fishing.log_diff(&last.fishing);
                 // state.player.log_diff(&last.player);
-                if state.fishing.water_body != None {
-                    cached_water_body = state.fishing.water_body.clone();
-                }
-                state.fishing.log_catches(
-                    &last.fishing,
-                    &cached_water_body,
-                    &state.world.current_time,
-                );
+                state
+                    .fishing
+                    .log_catches(&last.fishing, &cache.fishing, &state.world.current_time);
                 // if !logged_storage && state.player.storage != None {
                 //     state.player.log_top_storage(10);
                 //     logged_storage = true;

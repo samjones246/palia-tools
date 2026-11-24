@@ -1,5 +1,5 @@
 use crate::{
-    fishing::FishingState,
+    fishing::{FishingCache, FishingState},
     player::PlayerState,
     proc::Proc,
     world::{WorldCache, WorldState},
@@ -15,11 +15,12 @@ pub struct State {
 #[derive(Default)]
 pub struct StateCache {
     pub world: WorldCache,
+    pub fishing: FishingCache,
 }
 
 impl State {
     pub fn read(p: &Proc, base: usize, cache: &mut StateCache) -> Option<Self> {
-        let fishing = FishingState::read(p, base)?;
+        let fishing = FishingState::read(p, base, &mut cache.fishing)?;
         let player = PlayerState::read(p, base)?;
         let world = WorldState::read(p, base, &mut cache.world)?;
         Some(Self {

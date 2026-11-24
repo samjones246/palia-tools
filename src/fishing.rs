@@ -64,8 +64,13 @@ pub struct FishingState {
     pub water_body: Option<WaterBody>,
 }
 
+#[derive(Default)]
+pub struct FishingCache {
+    pub water_body: Option<WaterBody>,
+}
+
 impl FishingState {
-    pub fn read(p: &Proc, base: usize) -> Option<Self> {
+    pub fn read(p: &Proc, base: usize, cache: &mut FishingCache) -> Option<Self> {
         let pawn = resolve_pawn(p, base)?;
         let comp = p.ptr(pawn + OFF_FISHING)?;
         let view_state = comp + OFF_VIEW_STATE;
@@ -87,6 +92,9 @@ impl FishingState {
             .and_then(|b| ItemRarity::try_from(b).ok());
         let fish_variants = p.read_tag_array(base, comp + 0xF0 + 0xC0);
         let water_body = read_water_body(p, base, comp);
+        if water_body != None && water_body != cache.water_body {
+            cache.water_body = water_body.clone();
+        }
         Some(Self {
             action,
             result,
@@ -108,12 +116,7 @@ impl FishingState {
             water_body
         );
     }
-    pub fn log_catches(
-        &self,
-        last: &Self,
-        last_known_water_body: &Option<WaterBody>,
-        current_time: &Option<f32>,
-    ) {
+    pub fn log_catches(&self, last: &Self, cache: &FishingCache, current_time: &Option<f32>) {
         if self.result == last.result {
             return;
         }
@@ -124,7 +127,8 @@ impl FishingState {
             .fish_variants
             .iter()
             .any(|v| v == "Variant.StarQuality");
-        let water_body_config_asset = last_known_water_body
+        let water_body_config_asset = cache
+            .water_body
             .as_ref()
             .and_then(|b| b.info.config_asset.clone())
             .unwrap_or("Unknown".to_string());
