@@ -1,12 +1,19 @@
 use std::{thread, time::Duration};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
 
+use crate::fishing::{BaitType, FishingAction};
 use crate::proc::{Proc, find_module, find_pid};
 use crate::state::{State, StateCache};
 
 macro_rules! log_diff {
     ($new:expr, $old:expr, $($field:ident),+ $(,)?) => {
-        if $new == $old {
+        let mut changed = false;
+        $(
+            if $new.$field != $old.$field {
+                changed = true;
+            }
+        )+
+        if !changed {
             return;
         }
         println!("--- {} ---", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
@@ -41,11 +48,22 @@ fn run(pid: u32, base: usize) -> windows::core::Result<()> {
             Some(state) => {
                 // state.fishing.log_diff(&last.fishing);
                 // state.player.log_diff(&last.player);
-                state
-                    .fishing
-                    .log_catches(&last.fishing, &cache.fishing, &state.world.current_time);
+                if state.fishing.action != Some(FishingAction::Inactive) {
+                    if state.player.glow_worm_count < last.player.glow_worm_count {
+                        cache.fishing.bait_consumed = BaitType::GlowWorm;
+                    } else if state.player.worm_count < last.player.worm_count {
+                        cache.fishing.bait_consumed = BaitType::Worm;
+                    }
+                }
+                state.fishing.log_catches(
+                    &last.fishing,
+                    &mut cache.fishing,
+                    &state.world.current_time,
+                );
                 // if !logged_storage && state.player.storage != None {
-                //     state.player.log_top_storage(10);
+                //     let hits = state.player.search_storage("worm");
+                //     println!("{:?}", hits);
+                //     //     state.player.log_top_storage(10);
                 //     logged_storage = true;
                 // }
                 last = state;

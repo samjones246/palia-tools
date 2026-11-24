@@ -128,3 +128,22 @@ pub fn resolve_pawn(p: &Proc, base: usize) -> Option<usize> {
     let controller = p.ptr(local_player + OFF_PLAYER_CONTROLLER)?;
     p.ptr(controller + OFF_ACK_PAWN)
 }
+
+pub fn scan_for_names(p: &Proc, base: usize, start: usize, len: usize, needles: &[&str]) {
+    let Some(buf) = p.read_vec(start, len) else {
+        return;
+    };
+    for off in (0..len.saturating_sub(8)).step_by(4) {
+        let idx = u32::from_le_bytes(buf[off..off + 4].try_into().unwrap());
+        let num = u32::from_le_bytes(buf[off + 4..off + 8].try_into().unwrap());
+        if idx < 0x400 || num > 64 {
+            continue;
+        }
+        if let Some(s) = p.fname(base, idx, num) {
+            let l = s.to_lowercase();
+            if needles.iter().any(|n| l.contains(n)) {
+                println!("+{off:#05x}  {s}");
+            }
+        }
+    }
+}
