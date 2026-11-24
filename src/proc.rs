@@ -37,6 +37,10 @@ impl Proc {
         self.read::<4>(addr).map(u32::from_le_bytes)
     }
 
+    pub fn i32(&self, addr: usize) -> Option<i32> {
+        self.read::<4>(addr).map(i32::from_le_bytes)
+    }
+
     pub fn read_vec(&self, addr: usize, len: usize) -> Option<Vec<u8>> {
         let mut buf = vec![0u8; len];
         let mut n = 0usize;

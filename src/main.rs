@@ -1,6 +1,7 @@
 use std::{thread, time::Duration};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
 
+use crate::player::StoredItem;
 use crate::proc::{Proc, find_module, find_pid};
 use crate::state::State;
 
@@ -33,6 +34,7 @@ fn run(pid: u32, base: usize) -> windows::core::Result<()> {
 
     let mut last: State = State::default();
     let mut cached_water_body: Option<fishing::WaterBody> = None;
+    let mut logged_storage = false;
     loop {
         match State::read(&p, base) {
             None => continue,
@@ -43,6 +45,31 @@ fn run(pid: u32, base: usize) -> windows::core::Result<()> {
                     cached_water_body = state.fishing.water_body.clone();
                 }
                 state.fishing.log_catches(&last.fishing, &cached_water_body);
+                if !logged_storage && state.player.storage != None {
+                    let mut items: Vec<&StoredItem> =
+                        state.player.storage.iter().flatten().collect();
+                    items.sort_by(|a, b| b.amount.cmp(&a.amount));
+
+                    println!(
+                        "{}",
+                        items
+                            .iter()
+                            .take(10)
+                            .map(|it| format!(
+                                "{:>5}  {}{}",
+                                it.amount,
+                                it.name
+                                    .as_ref()
+                                    .or(it.asset.as_ref())
+                                    .as_deref()
+                                    .unwrap_or(&"?".to_string()),
+                                if it.is_starred { "*" } else { "" },
+                            ))
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    );
+                    logged_storage = true;
+                }
                 last = state;
             }
         }

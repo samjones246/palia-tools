@@ -4,3 +4,4 @@
 /.cargo
 /run.sh
 /wine-env.sh
+*.log
