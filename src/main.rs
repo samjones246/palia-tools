@@ -2,7 +2,7 @@ use std::{thread, time::Duration};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
 
 use crate::proc::{Proc, find_module, find_pid};
-use crate::state::State;
+use crate::state::{State, StateCache};
 
 macro_rules! log_diff {
     ($new:expr, $old:expr, $($field:ident),+ $(,)?) => {
@@ -33,10 +33,11 @@ fn run(pid: u32, base: usize) -> windows::core::Result<()> {
     let p = Proc(h);
 
     let mut last: State = State::default();
+    let mut cache: StateCache = StateCache::default();
     let mut cached_water_body: Option<fishing::WaterBody> = None;
     // let mut logged_storage = false;
     loop {
-        match State::read(&p, base) {
+        match State::read(&p, base, &mut cache) {
             None => continue,
             Some(state) => {
                 // state.fishing.log_diff(&last.fishing);
