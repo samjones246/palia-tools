@@ -1,8 +1,9 @@
 use crate::{
     engine::resolve_pawn,
-    offsets::{InventoryBag, InventoryComponent, InventorySlot, ValeriaCharacter, ValeriaItem},
+    palia::FValeriaItem,
     proc::Proc,
-    remote::{AValeriaCharacter, Ctx},
+    remote::{Ctx, Ptr, TArray},
+    remote_struct,
 };
 use std::collections::HashMap;
 
@@ -116,53 +117,62 @@ fn read_storage(
 }
 
 fn read_bags(p: &Proc, base: usize, pawn: usize) -> Option<Vec<BagContents>> {
-    let inv = p.ptr(pawn + ValeriaCharacter::INVENTORY)?;
-    let bags_arr = inv + InventoryComponent::BAGS;
-    let nbags = p.u32(bags_arr + 8)? as usize;
-    if nbags == 0 || nbags > 32 {
-        return None;
-    }
-    let bags_ptr = p.ptr(bags_arr)?;
-    let bags_buf = p.read_vec(bags_ptr, nbags * InventoryBag::SIZEOF)?;
-
-    let mut out = Vec::new();
-    for b in 0..nbags {
-        let at = b * InventoryBag::SIZEOF;
-        let bag = bags_ptr + at;
-        let config_id = p.i32(bag + InventoryBag::INVENTORY_BAG_CONFIG_ID);
-        let slots_ptr = u64::from_le_bytes(
-            bags_buf[b * InventoryBag::SIZEOF..b * InventoryBag::SIZEOF + 8]
-                .try_into()
-                .unwrap(),
-        ) as usize;
-        let nslots = u32::from_le_bytes(
-            bags_buf[b * InventoryBag::SIZEOF + 8..b * InventoryBag::SIZEOF + 12]
-                .try_into()
-                .unwrap(),
-        ) as usize;
-
-        let mut items = HashMap::new();
-        if slots_ptr > 0x10000 && nslots > 0 && nslots <= 512 {
-            if let Some(buf) = p.read_vec(slots_ptr, nslots * InventorySlot::SIZEOF) {
-                for s in 0..nslots {
-                    let at = s * InventorySlot::SIZEOF;
-                    let amount_addr = at + ValeriaItem::AMOUNT;
-                    let amount =
-                        i32::from_le_bytes(buf[amount_addr..amount_addr + 4].try_into().unwrap());
-                    // empty slots have no item type, so the FName comes back None
-                    if let Some(name) =
-                        p.fname_at(base, slots_ptr + at + ValeriaItem::ITEM_TYPE + 0x10)
-                    {
-                        *items.entry(name).or_insert(0) += amount;
-                    }
+    let ctx = Ctx { p, base };
+    let ch: AValeriaCharacter = ctx.read(pawn)?;
+    ch.inventory
+        .get(&ctx)?
+        .bags
+        .iter(&ctx)
+        .map(|bag| {
+            let mut items = HashMap::new();
+            bag.slots.iter(&ctx).for_each(|item| {
+                if let Some(name) = item.item_type.asset_name(&ctx) {
+                    *items.entry(name).or_insert(0) += item.amount;
                 }
-            }
-        }
-        out.push(BagContents { config_id, items });
-    }
-    Some(out)
+            });
+            Some(BagContents {
+                config_id: Some(bag.inventory_bag_config_id),
+                items,
+            })
+        })
+        .collect()
 }
 
 fn count_in_bags(bags: &[BagContents], item_name: &str) -> i32 {
     bags.iter().filter_map(|bag| bag.items.get(item_name)).sum()
+}
+
+remote_struct! {
+    /** class AValeriaCharacter */
+    pub struct AValeriaCharacter [size = 0x1A40] {
+        0x09C0 => pub inventory: Ptr<UInventoryComponent>,
+        0x09C8 => pub storage: Ptr<UStorageComponent>,
+    }
+}
+
+remote_struct! {
+    /** class UStorageComponent */
+    pub struct UStorageComponent [size = 0x01D8] {
+        0x0148 => pub primary_storage: FStoragePool,
+    }
+}
+
+remote_struct! {
+    /** struct FStoragePool */
+    pub struct FStoragePool [size = 0x0068] {
+        0x0030 => pub items_client: TArray<FValeriaItem>,
+    }
+}
+
+remote_struct! {
+    pub struct UInventoryComponent [size = 0x0158] {
+        0x00E8 => pub bags: TArray<FInventoryBag>
+    }
+}
+
+remote_struct! {
+    pub struct FInventoryBag [size = 0x0018] {
+        0x0000 => slots: TArray<FValeriaItem>,
+        0x0010 => inventory_bag_config_id: i32,
+    }
 }

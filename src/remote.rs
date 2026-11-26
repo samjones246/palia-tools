@@ -52,12 +52,12 @@ macro_rules! remote_struct {
             $( $(#[$fmeta])* $fvis $field: $ty, )*
         }
 
-        impl FromRemote for $name {
+        impl $crate::remote::FromRemote for $name {
             const REMOTE_SIZE: usize = $size;
 
-            fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
+            fn from_remote(ctx: &$crate::remote::Ctx, addr: usize) -> Option<Self> {
                 Some(Self {
-                    $( $field: <$ty as FromRemote>::from_remote(&ctx, addr + $off)?, )*
+                    $( $field: <$ty as $crate::remote::FromRemote>::from_remote(&ctx, addr + $off)?, )*
                 })
             }
         }
@@ -65,7 +65,7 @@ macro_rules! remote_struct {
         // Compile-time check that every field fits inside the declared size.
         const _: () = {
             $( assert!(
-                $off + <$ty as FromRemote>::REMOTE_SIZE <= $size,
+                $off + <$ty as $crate::remote::FromRemote>::REMOTE_SIZE <= $size,
                 concat!("field `", stringify!($field), "` extends past the struct size"),
             ); )*
         };
@@ -224,56 +224,5 @@ impl<T: FromRemote> SoftPtr<T> {
     /// Decodes the live object as `T`, if loaded.
     pub fn get(&self, ctx: &Ctx) -> Option<T> {
         T::from_remote(ctx, self.object_addr(ctx)?)
-    }
-}
-
-remote_struct! {
-    /** class AValeriaCharacter */
-    pub struct AValeriaCharacter [size = 0x1A40] {
-        0x9C8 => pub storage: Ptr<UStorageComponent>,
-    }
-}
-
-remote_struct! {
-    /** class UStorageComponent */
-    pub struct UStorageComponent [size = 0x01D8] {
-        0x0148 => pub primary_storage: FStoragePool,
-    }
-}
-
-remote_struct! {
-    /** struct FStoragePool */
-    pub struct FStoragePool [size = 0x0068] {
-        0x0030 => pub items_client: TArray<FValeriaItem>,
-    }
-}
-
-remote_struct! {
-    /** struct FValeriaItem */
-    pub struct FValeriaItem [size = 0x0058] {
-        0x0000 => pub amount: i32,
-        0x0008 => pub item_type: SoftPtr<UItemTypeDefinitionAsset>,
-        0x0030 => pub metadata: FItemMetadata,
-    }
-}
-
-remote_struct! {
-    /** class UVAL_ItemTypeDefinitionAsset */
-    pub struct UItemTypeDefinitionAsset [size = 0x0908] {
-        0x0588 => pub sell_value_config: FDataTableRowHandle,
-    }
-}
-
-remote_struct! {
-    /** struct FDataTableRowHandle */
-    pub struct FDataTableRowHandle [size = 0x0010] {
-        0x0008 => pub row_name: FName,
-    }
-}
-
-remote_struct! {
-    /** struct FItemMetadata */
-    pub struct FItemMetadata [size = 0x0020] {
-        0x0001 => pub quality_stars: u8,
     }
 }
