@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 chrono = "0.4.45"
+ctrlc = "3.5.3"
 num_enum = "0.7.6"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }

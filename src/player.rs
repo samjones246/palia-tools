@@ -1,21 +1,13 @@
-use crate::{engine::resolve_pawn, proc::Proc};
+use crate::{
+    engine::resolve_pawn,
+    offsets::{
+        DataTableRowHandle, InventoryBag, InventoryComponent, InventorySlot, ItemMetadata,
+        ItemTypeDefinitionAsset, StorageComponent, StoragePool, ValeriaCharacter, ValeriaItem,
+    },
+    proc::Proc,
+};
 use std::collections::HashMap;
 
-const OFF_STORAGE: usize = 0x09C8; // AValeriaCharacter::Storage
-const OFF_PRIMARY_STORAGE: usize = 0x0148; // UStorageComponent::PrimaryStorage
-const OFF_ITEMS_CLIENT: usize = 0x0030; // FStoragePool::ItemsClient
-const OFF_AMOUNT: usize = 0x0000; // FValeriaItem::Amount
-const OFF_ITEM_TYPE: usize = 0x0008; // FValeriaItem::ItemType
-const OFF_SELL_VALUE_CONFIG: usize = 0x0588; // UVAL_ItemTypeDefinitionAsset::SellValueConfig
-const OFF_ROW_NAME: usize = 0x0008; // FDataTableRowHandle::RowName
-const OFF_METADATA: usize = 0x0030; // FValeriaItem::Metadata
-const OFF_QUALITY_STARS: usize = 0x0001; // FValeriaItemMetadata::QualityStars
-const ITEM_STRIDE: usize = 0x0058; // FValeriaItem
-const OFF_INVENTORY: usize = 0x09C0; // AValeriaCharacter::InventoryComp
-const OFF_BAGS: usize = 0xE8; // UInventoryComponent::Bags
-const BAG_STRIDE: usize = 0x18; // sizeof(FInventoryBag)
-const OFF_BAG_CONFIG_ID: usize = 0x10;
-const SLOT_STRIDE: usize = 0x58; // sizeof(FInventorySlot) == sizeof(FValeriaItem)
 const WORM: &str = "DA_ItemType_Bug_Worm";
 const GLOW_WORM: &str = "DA_ItemType_Bug_Glow_Worm";
 
@@ -100,8 +92,8 @@ fn read_storage(
     pawn: usize,
     row_cache: &mut HashMap<String, Option<String>>, // asset name -> sell row
 ) -> Option<Vec<StoredItem>> {
-    let storage = p.ptr(pawn + OFF_STORAGE)?;
-    let arr = storage + OFF_PRIMARY_STORAGE + OFF_ITEMS_CLIENT;
+    let storage = p.ptr(pawn + ValeriaCharacter::STORAGE)?;
+    let arr = storage + StorageComponent::PRIMARY_STORAGE + StoragePool::ITEMS_CLIENT;
     let num = p.u32(arr + 8)? as usize;
     if num == 0 {
         return Some(vec![]);
@@ -110,18 +102,16 @@ fn read_storage(
         return None;
     } // garbage length guard
     let data = p.ptr(arr)?;
-    let buf = p.read_vec(data, num * ITEM_STRIDE)?; // one bulk read
+    let buf = p.read_vec(data, num * ValeriaItem::SIZEOF)?; // one bulk read
 
     let mut out = Vec::new();
     for i in 0..num {
-        let at = i * ITEM_STRIDE;
-        let amount = i32::from_le_bytes(
-            buf[at + OFF_AMOUNT..at + OFF_AMOUNT + 4]
-                .try_into()
-                .unwrap(),
-        );
-        let sp = data + at + OFF_ITEM_TYPE;
-        let asset = p.fname_at(base, sp + 0x10);
+        let at = i * ValeriaItem::SIZEOF;
+        let amount_addr = at + ValeriaItem::AMOUNT;
+        let amount = i32::from_le_bytes(buf[amount_addr..amount_addr + 4].try_into().unwrap());
+
+        let item_soft_ptr = data + at + ValeriaItem::ITEM_TYPE;
+        let asset = p.fname_at(base, item_soft_ptr + 0x10);
         let Some(asset_name) = asset.clone() else {
             continue;
         }; // empty slot
@@ -129,15 +119,22 @@ fn read_storage(
         let name = row_cache
             .entry(asset_name.clone())
             .or_insert_with(|| {
-                p.u32(sp)
-                    .zip(p.u32(sp + 4))
+                p.u32(item_soft_ptr)
+                    .zip(p.u32(item_soft_ptr + 4))
                     .filter(|&(i, s)| i != 0 || s != 0)
                     .and_then(|(i, s)| p.gobject_by_index(base, i, s))
-                    .and_then(|obj| p.fname_at(base, obj + OFF_SELL_VALUE_CONFIG + OFF_ROW_NAME))
+                    .and_then(|obj| {
+                        p.fname_at(
+                            base,
+                            obj + ItemTypeDefinitionAsset::SELL_VALUE_CONFIG
+                                + DataTableRowHandle::ROW_NAME,
+                        )
+                    })
             })
             .clone();
 
-        let is_starred = u8::from_le(buf[at + OFF_METADATA + OFF_QUALITY_STARS]) > 0;
+        let is_starred =
+            u8::from_le(buf[at + ValeriaItem::METADATA + ItemMetadata::QUALITY_STARS]) > 0;
 
         out.push(StoredItem {
             asset,
@@ -150,42 +147,43 @@ fn read_storage(
 }
 
 fn read_bags(p: &Proc, base: usize, pawn: usize) -> Option<Vec<BagContents>> {
-    let inv = p.ptr(pawn + OFF_INVENTORY)?;
-    let bags_arr = inv + OFF_BAGS;
+    let inv = p.ptr(pawn + ValeriaCharacter::INVENTORY)?;
+    let bags_arr = inv + InventoryComponent::BAGS;
     let nbags = p.u32(bags_arr + 8)? as usize;
     if nbags == 0 || nbags > 32 {
         return None;
     }
     let bags_ptr = p.ptr(bags_arr)?;
-    let bags_buf = p.read_vec(bags_ptr, nbags * BAG_STRIDE)?;
+    let bags_buf = p.read_vec(bags_ptr, nbags * InventoryBag::SIZEOF)?;
 
     let mut out = Vec::new();
     for b in 0..nbags {
-        let bag = bags_ptr + b * BAG_STRIDE;
-        let config_id = p.u32(bag + OFF_BAG_CONFIG_ID).map(|v| v as i32);
+        let at = b * InventoryBag::SIZEOF;
+        let bag = bags_ptr + at;
+        let config_id = p.i32(bag + InventoryBag::INVENTORY_BAG_CONFIG_ID);
         let slots_ptr = u64::from_le_bytes(
-            bags_buf[b * BAG_STRIDE..b * BAG_STRIDE + 8]
+            bags_buf[b * InventoryBag::SIZEOF..b * InventoryBag::SIZEOF + 8]
                 .try_into()
                 .unwrap(),
         ) as usize;
         let nslots = u32::from_le_bytes(
-            bags_buf[b * BAG_STRIDE + 8..b * BAG_STRIDE + 12]
+            bags_buf[b * InventoryBag::SIZEOF + 8..b * InventoryBag::SIZEOF + 12]
                 .try_into()
                 .unwrap(),
         ) as usize;
 
         let mut items = HashMap::new();
         if slots_ptr > 0x10000 && nslots > 0 && nslots <= 512 {
-            if let Some(buf) = p.read_vec(slots_ptr, nslots * SLOT_STRIDE) {
+            if let Some(buf) = p.read_vec(slots_ptr, nslots * InventorySlot::SIZEOF) {
                 for s in 0..nslots {
-                    let at = s * SLOT_STRIDE;
-                    let amount = i32::from_le_bytes(
-                        buf[at + OFF_AMOUNT..at + OFF_AMOUNT + 4]
-                            .try_into()
-                            .unwrap(),
-                    );
+                    let at = s * InventorySlot::SIZEOF;
+                    let amount_addr = at + ValeriaItem::AMOUNT;
+                    let amount =
+                        i32::from_le_bytes(buf[amount_addr..amount_addr + 4].try_into().unwrap());
                     // empty slots have no item type, so the FName comes back None
-                    if let Some(name) = p.fname_at(base, slots_ptr + at + OFF_ITEM_TYPE + 0x10) {
+                    if let Some(name) =
+                        p.fname_at(base, slots_ptr + at + ValeriaItem::ITEM_TYPE + 0x10)
+                    {
                         *items.entry(name).or_insert(0) += amount;
                     }
                 }

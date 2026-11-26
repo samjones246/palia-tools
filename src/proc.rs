@@ -1,7 +1,14 @@
 use std::mem::size_of;
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
+use windows::Win32::System::Threading::GetExitCodeProcess;
+use windows::Win32::System::Threading::OpenProcess;
+use windows::Win32::System::Threading::PROCESS_QUERY_INFORMATION;
+use windows::Win32::System::Threading::PROCESS_VM_READ;
+
+const STILL_ACTIVE: u32 = 259;
 
 pub struct Proc(pub HANDLE);
 
@@ -59,6 +66,18 @@ impl Proc {
         }
         (n == len).then_some(buf)
     }
+    pub fn is_alive(&self) -> bool {
+        let mut code = 0u32;
+        unsafe { GetExitCodeProcess(self.0, &mut code).is_ok() && code == STILL_ACTIVE }
+    }
+}
+
+impl Drop for Proc {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
 }
 
 fn wide_to_string(buf: &[u16]) -> String {
@@ -112,4 +131,18 @@ pub fn find_module(pid: u32, name: &str) -> windows::core::Result<Option<(usize,
         let _ = CloseHandle(snap);
         Ok(found)
     }
+}
+
+pub fn try_attach(process_name: &str) -> Option<(usize, Proc)> {
+    let pid = find_pid(process_name).ok().flatten()?;
+    let (base, _size) = find_module(pid, process_name).ok().flatten()?;
+    let h = unsafe { OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, false, pid) }.ok()?;
+    let p = Proc(h);
+    // During early startup the name pool may not be initialised yet: treat that
+    // as "not ready" and retry, instead of exiting like before.
+    if p.fname(base, 0, 0).as_deref() != Some("None") {
+        return None;
+    }
+    println!("Attached: PID {pid}, base {base:#x}");
+    Some((base, p))
 }

@@ -118,6 +118,14 @@ impl Proc {
     pub fn world(&self, base: usize) -> Option<usize> {
         self.ptr(base + GWORLD)
     }
+    pub fn tarray(&self, addr: usize, item_size: usize) -> Option<Vec<usize>> {
+        let len = self.u32(addr + 0x8)?;
+        if len > 256 {
+            return None;
+        }
+        let data = self.ptr(addr)?;
+        Some((0..len).map(|i| data + (i as usize) * item_size).collect())
+    }
 }
 
 pub fn resolve_pawn(p: &Proc, base: usize) -> Option<usize> {

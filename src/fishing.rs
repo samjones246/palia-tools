@@ -3,22 +3,11 @@ use num_enum::TryFromPrimitive;
 use crate::{
     engine::resolve_pawn,
     logger::{CatchEvent, Logger},
+    offsets,
     palia::{ItemRarity, TimePeriod},
     proc::Proc,
 };
-
-const OFF_FISHING: usize = 0x9F8; // AValeriaCharacter::Fishing
-
-const OFF_VIEW_STATE: usize = 0x00F0; // UFishingComponent::ViewStateOnServer
-const VS_FISH_BP: usize = 0x98;
-
-const OFF_START_PARAMS: usize = 0x07E0; // UFishingComponent::StartFishingParams
-const SFP_FISH_TO_CATCH: usize = 0x0008; // FStartFishingParams::FishToCatch
-const FMC_FISH_RARITY: usize = 0x0314; // UFishMinigameConfig::FishRarity
-
-const OFF_WB_CONFIG: usize = 0xD0; // UValeriaWaterBodyComponent::FishMinigameWaterBodyConfig
-const OFF_WB_TAG: usize = 0x248; // UFishMinigameWaterBodyConfig::WaterBodyTag
-const OFF_WB_VARIANTS: usize = 0x1D8; // UFishMinigameWaterBodyConfig::VariantsToApply
+use offsets::*;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, PartialOrd, Ord, TryFromPrimitive)]
 #[repr(u8)]
@@ -64,6 +53,8 @@ pub struct FishingState {
     pub fish_rarity: Option<ItemRarity>,
     pub fish_variants: Vec<String>,
     pub water_body: Option<WaterBody>,
+    pub additional_rewards: Option<Vec<AdditionalReward>>,
+    pub reward: Option<AdditionalReward>,
 }
 
 #[derive(Default)]
@@ -78,29 +69,57 @@ pub enum BaitType {
     GlowWorm,
 }
 
+#[derive(Debug, Eq, PartialEq, Clone, PartialOrd, Ord)]
+pub struct AdditionalReward {
+    item_name: Option<String>,
+    currency_name: Option<String>,
+    item_amount: i32,
+    currency_amount: i32,
+}
+
 impl FishingState {
     pub fn read(p: &Proc, base: usize, cache: &mut FishingCache) -> Option<Self> {
         let pawn = resolve_pawn(p, base)?;
-        let comp = p.ptr(pawn + OFF_FISHING)?;
-        let view_state = comp + OFF_VIEW_STATE;
+        let component = p.ptr(pawn + ValeriaCharacter::FISHING)?;
 
+        let view_state = component + FishingComponent::VIEW_STATE_ON_SERVER;
         let action = p
-            .byte(view_state)
+            .byte(view_state + FishingMiniGameViewState::STATE)
             .and_then(|b| FishingAction::try_from(b).ok());
         let result = p
-            .byte(view_state + 0x01)
+            .byte(view_state + FishingMiniGameViewState::END_STATE)
             .and_then(|b| FishingResult::try_from(b).ok());
-        let sp = view_state + VS_FISH_BP;
-        let fish_bp_name = p
-            .u32(sp + 0x10)
-            .zip(p.u32(sp + 0x14))
-            .and_then(|(i, n)| p.fname(base, i, n));
-        let fish_rarity = p
-            .ptr(comp + OFF_START_PARAMS + SFP_FISH_TO_CATCH)
-            .and_then(|ptr| p.byte(ptr + FMC_FISH_RARITY))
+        let fish_bp_name = p.fname_at(
+            base,
+            view_state + FishingMiniGameViewState::FISH_BLUEPRINT + 0x10,
+        );
+        let fish_variants =
+            p.read_tag_array(base, view_state + FishingMiniGameViewState::FISH_VARIANTS);
+
+        let config = p.ptr(
+            component + FishingComponent::START_FISHING_PARAMS + StartFishingParams::FISH_TO_CATCH,
+        );
+        let reward = config
+            .and_then(|addr| p.ptr(addr + FishMinigameConfig::REWARD))
+            .and_then(|addr| p.additional_reward(base, addr));
+        let additional_rewards = config
+            .and_then(|addr| {
+                p.tarray(
+                    addr + FishMinigameConfig::ADDITIONAL_REWARDS,
+                    FishMinigameConfig::SIZEOF,
+                )
+            })
+            .and_then(|rewards| {
+                rewards
+                    .iter()
+                    .map(|addr| p.additional_reward(base, *addr))
+                    .collect::<Option<Vec<AdditionalReward>>>()
+            });
+        let fish_rarity = config
+            .and_then(|addr| p.byte(addr + FishMinigameConfig::FISH_RARITY))
             .and_then(|b| ItemRarity::try_from(b).ok());
-        let fish_variants = p.read_tag_array(base, comp + 0xF0 + 0xC0);
-        let water_body = read_water_body(p, base, comp);
+
+        let water_body = read_water_body(p, base, component);
         if water_body != None && water_body != cache.water_body {
             cache.water_body = water_body.clone();
         }
@@ -111,6 +130,8 @@ impl FishingState {
             fish_rarity,
             fish_variants,
             water_body,
+            reward,
+            additional_rewards,
         })
     }
     pub fn log_diff(&self, last: &Self) {
@@ -122,7 +143,9 @@ impl FishingState {
             fish_blueprint,
             fish_rarity,
             fish_variants,
-            water_body
+            water_body,
+            reward,
+            additional_rewards,
         );
     }
     pub fn log_catches(
@@ -198,7 +221,7 @@ struct WaterBodyInfo {
 }
 
 fn read_water_body_info(p: &Proc, base: usize, wb_comp: usize) -> WaterBodyInfo {
-    let sp = wb_comp + OFF_WB_CONFIG;
+    let sp = wb_comp + ValeriaWaterBodyComponent::FISH_MINIGAME_WATER_BODY_CONFIG;
     let config_asset = p.fname_at(base, sp + 0x10);
 
     // 1. fast path: the weak pointer is already resolved
@@ -208,11 +231,24 @@ fn read_water_body_info(p: &Proc, base: usize, wb_comp: usize) -> WaterBodyInfo 
         .filter(|&(i, s)| i != 0 || s != 0)
         .and_then(|(i, s)| p.gobject_by_index(base, i, s));
 
-    let tag = config_obj.and_then(|c| p.fname_at(base, c + OFF_WB_TAG));
-    let variants = config_obj.map(|c| p.read_tag_array(base, c + OFF_WB_VARIANTS));
+    let tag = config_obj
+        .and_then(|addr| p.fname_at(base, addr + FishMinigameWaterBodyConfig::WATER_BODY_TAG));
+    let variants = config_obj
+        .map(|addr| p.read_tag_array(base, addr + FishMinigameWaterBodyConfig::VARIANTS_TO_APPLY));
     WaterBodyInfo {
         config_asset,
         tag,
         variants,
+    }
+}
+
+impl Proc {
+    fn additional_reward(&self, base: usize, addr: usize) -> Option<AdditionalReward> {
+        Some(AdditionalReward {
+            item_name: self.ptr(addr + 0x20).and_then(|o| self.uobj_name(base, o)),
+            currency_name: self.ptr(addr + 0x98).and_then(|o| self.uobj_name(base, o)),
+            item_amount: self.i32(addr + 0x28)?,
+            currency_amount: self.i32(addr + 0xA0)?,
+        })
     }
 }

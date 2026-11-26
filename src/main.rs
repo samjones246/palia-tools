@@ -1,10 +1,11 @@
 use std::{thread, time::Duration};
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
 
 use crate::fishing::{BaitType, FishingAction};
 use crate::logger::Logger;
-use crate::proc::{Proc, find_module, find_pid};
+use crate::proc::{Proc, try_attach};
 use crate::state::{State, StateCache};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 macro_rules! log_diff {
     ($new:expr, $old:expr, $($field:ident),+ $(,)?) => {
@@ -29,6 +30,7 @@ macro_rules! log_diff {
 pub mod engine;
 pub mod fishing;
 pub mod logger;
+pub mod offsets;
 pub mod palia;
 pub mod player;
 pub mod proc;
@@ -36,69 +38,84 @@ pub mod state;
 pub mod world;
 
 const PROCESS_NAME: &str = "PaliaClientSteam-Win64-Shipping.exe";
+static QUIT: AtomicBool = AtomicBool::new(false);
 
-fn run(pid: u32, base: usize) -> windows::core::Result<()> {
-    let h = unsafe { OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, false, pid)? };
-    let p = Proc(h);
+fn quitting() -> bool {
+    QUIT.load(Ordering::Relaxed)
+}
 
-    let mut last: State = State::default();
-    let mut cache: StateCache = StateCache::default();
-    let logger = Logger::open("Z:/Users/samjo/repos/palia-tools/fish.db").expect("open db");
-    // let mut logged_storage = false;
-    loop {
-        match State::read(&p, base, &mut cache) {
-            None => continue,
-            Some(state) => {
-                // state.fishing.log_diff(&last.fishing);
-                // state.player.log_diff(&last.player);
-                if state.fishing.action != Some(FishingAction::Inactive) {
-                    if state.player.glow_worm_count < last.player.glow_worm_count {
-                        cache.fishing.bait_consumed = Some(BaitType::GlowWorm);
-                    } else if state.player.worm_count < last.player.worm_count {
-                        cache.fishing.bait_consumed = Some(BaitType::Worm);
-                    }
-                }
-                state.fishing.log_catches(
-                    &last.fishing,
-                    &mut cache.fishing,
-                    &state.world.current_time,
-                    &state.world.current_time_period,
-                    &logger,
-                );
-                // if !logged_storage && state.player.storage != None {
-                //     let hits = state.player.search_storage("worm");
-                //     println!("{:?}", hits);
-                //     //     state.player.log_top_storage(10);
-                //     logged_storage = true;
-                // }
-                last = state;
-            }
+/// Sleeps up to `dur` in short slices so Ctrl+C is noticed quickly.
+/// Returns true if we should quit.
+fn sleep_unless_quit(dur: Duration) -> bool {
+    let end = Instant::now() + dur;
+    while !quitting() {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
         }
-        thread::sleep(Duration::from_millis(100));
+        thread::sleep(left.min(Duration::from_millis(50)));
+    }
+    quitting()
+}
+
+fn run(p: &Proc, base: usize) {
+    let mut last = State::default();
+    let mut cache = StateCache::default();
+    let logger = Logger::open("Z:/Users/samjo/repos/palia-tools/fish.db").expect("open db");
+    let mut logged_storage = false;
+
+    while !quitting() && p.is_alive() {
+        if let Some(state) = State::read(p, base, &mut cache) {
+            if !logged_storage {
+                state.player.log_top_storage(10);
+                logged_storage = true;
+            }
+            if state.fishing.action != Some(FishingAction::Inactive) {
+                if state.player.glow_worm_count < last.player.glow_worm_count {
+                    cache.fishing.bait_consumed = Some(BaitType::GlowWorm);
+                } else if state.player.worm_count < last.player.worm_count {
+                    cache.fishing.bait_consumed = Some(BaitType::Worm);
+                }
+            }
+            // state.fishing.log_diff(&last.fishing);
+            state.fishing.log_catches(
+                &last.fishing,
+                &mut cache.fishing,
+                &state.world.current_time,
+                &state.world.current_time_period,
+                &logger,
+            );
+            last = state;
+        }
+        sleep_unless_quit(Duration::from_millis(100)); // sleeps on failed reads too
     }
 }
 
-fn main() -> windows::core::Result<()> {
-    let Some(pid) = find_pid(PROCESS_NAME)? else {
-        eprintln!("{PROCESS_NAME} not found. Is the game running in this prefix?");
-        return Ok(());
-    };
-    println!("PID: {pid}");
+fn main() {
+    ctrlc::set_handler(|| {
+        eprintln!("Exiting.");
+        std::process::exit(130);
+    })
+    .expect("install Ctrl+C handler");
 
-    match find_module(pid, PROCESS_NAME)? {
-        Some((base, size)) => {
-            println!("Module base: {base:#x} (size {size:#x})");
-            let h =
-                unsafe { OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, false, pid)? };
-            let p = Proc(h);
-            let check_fname = p.fname(base, 0, 0);
-            if check_fname != Some("None".to_string()) {
-                eprintln!("Expected first FName = None, got {check_fname:?}");
-                return Ok(());
+    let mut announced = false;
+    while !quitting() {
+        match try_attach(PROCESS_NAME) {
+            Some((base, p)) => {
+                announced = false;
+                run(&p, base);
+                if !quitting() {
+                    println!("Game closed. Waiting for it to start again...");
+                }
             }
-            let _ = run(pid, base);
+            None => {
+                if !announced {
+                    println!("Waiting for {PROCESS_NAME}... (Ctrl+C to quit)");
+                    announced = true;
+                }
+                sleep_unless_quit(Duration::from_secs(2));
+            }
         }
-        None => eprintln!("Main module not found"),
     }
-    Ok(())
+    println!("Bye.");
 }
