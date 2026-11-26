@@ -34,6 +34,7 @@ pub mod offsets;
 pub mod palia;
 pub mod player;
 pub mod proc;
+pub mod remote;
 pub mod state;
 pub mod world;
 
