@@ -1,10 +1,8 @@
 use crate::{
     engine::resolve_pawn,
-    offsets::{
-        DataTableRowHandle, InventoryBag, InventoryComponent, InventorySlot, ItemMetadata,
-        ItemTypeDefinitionAsset, StorageComponent, StoragePool, ValeriaCharacter, ValeriaItem,
-    },
+    offsets::{InventoryBag, InventoryComponent, InventorySlot, ValeriaCharacter, ValeriaItem},
     proc::Proc,
+    remote::{AValeriaCharacter, Ctx},
 };
 use std::collections::HashMap;
 
@@ -92,58 +90,29 @@ fn read_storage(
     pawn: usize,
     row_cache: &mut HashMap<String, Option<String>>, // asset name -> sell row
 ) -> Option<Vec<StoredItem>> {
-    let storage = p.ptr(pawn + ValeriaCharacter::STORAGE)?;
-    let arr = storage + StorageComponent::PRIMARY_STORAGE + StoragePool::ITEMS_CLIENT;
-    let num = p.u32(arr + 8)? as usize;
-    if num == 0 {
-        return Some(vec![]);
-    }
-    if num > 4096 {
-        return None;
-    } // garbage length guard
-    let data = p.ptr(arr)?;
-    let buf = p.read_vec(data, num * ValeriaItem::SIZEOF)?; // one bulk read
+    let ctx = Ctx { p, base };
+    let ch: AValeriaCharacter = ctx.read(pawn)?;
+    let items_client = ch.storage.get(&ctx)?.primary_storage.items_client;
 
-    let mut out = Vec::new();
-    for i in 0..num {
-        let at = i * ValeriaItem::SIZEOF;
-        let amount_addr = at + ValeriaItem::AMOUNT;
-        let amount = i32::from_le_bytes(buf[amount_addr..amount_addr + 4].try_into().unwrap());
-
-        let item_soft_ptr = data + at + ValeriaItem::ITEM_TYPE;
-        let asset = p.fname_at(base, item_soft_ptr + 0x10);
-        let Some(asset_name) = asset.clone() else {
-            continue;
-        }; // empty slot
-
-        let name = row_cache
-            .entry(asset_name.clone())
-            .or_insert_with(|| {
-                p.u32(item_soft_ptr)
-                    .zip(p.u32(item_soft_ptr + 4))
-                    .filter(|&(i, s)| i != 0 || s != 0)
-                    .and_then(|(i, s)| p.gobject_by_index(base, i, s))
-                    .and_then(|obj| {
-                        p.fname_at(
-                            base,
-                            obj + ItemTypeDefinitionAsset::SELL_VALUE_CONFIG
-                                + DataTableRowHandle::ROW_NAME,
-                        )
-                    })
+    items_client
+        .iter(&ctx)
+        .map(|item| {
+            let asset = item.item_type.asset_name(&ctx)?;
+            let name = row_cache.entry(asset.clone()).or_insert_with(|| {
+                item.item_type
+                    .get(&ctx)?
+                    .sell_value_config
+                    .row_name
+                    .resolve(&ctx)
+            });
+            Some(StoredItem {
+                asset: Some(asset),
+                name: name.clone(),
+                amount: item.amount,
+                is_starred: item.metadata.quality_stars > 0,
             })
-            .clone();
-
-        let is_starred =
-            u8::from_le(buf[at + ValeriaItem::METADATA + ItemMetadata::QUALITY_STARS]) > 0;
-
-        out.push(StoredItem {
-            asset,
-            name,
-            amount,
-            is_starred,
-        });
-    }
-    Some(out)
+        })
+        .collect::<Option<Vec<StoredItem>>>()
 }
 
 fn read_bags(p: &Proc, base: usize, pawn: usize) -> Option<Vec<BagContents>> {
