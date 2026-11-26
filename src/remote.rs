@@ -36,6 +36,42 @@ macro_rules! impl_prim {
 }
 impl_prim!(u8, i32, u32, i64, f32, f64);
 
+#[macro_export]
+macro_rules! remote_struct {
+    (
+        $(#[$meta:meta])*
+        $vis:vis struct $name:ident [size = $size:expr] {
+            $(
+                $(#[$fmeta:meta])*
+                $off:expr => $fvis:vis $field:ident : $ty:ty
+            ),* $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        $vis struct $name {
+            $( $(#[$fmeta])* $fvis $field: $ty, )*
+        }
+
+        impl FromRemote for $name {
+            const REMOTE_SIZE: usize = $size;
+
+            fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
+                Some(Self {
+                    $( $field: <$ty as FromRemote>::from_remote(&ctx, addr + $off)?, )*
+                })
+            }
+        }
+
+        // Compile-time check that every field fits inside the declared size.
+        const _: () = {
+            $( assert!(
+                $off + <$ty as FromRemote>::REMOTE_SIZE <= $size,
+                concat!("field `", stringify!($field), "` extends past the struct size"),
+            ); )*
+        };
+    };
+}
+
 /** Pointer to an object. */
 pub struct Ptr<T>(pub usize, std::marker::PhantomData<T>);
 impl<T: FromRemote> Ptr<T> {
@@ -47,108 +83,6 @@ impl<T: FromRemote> FromRemote for Ptr<T> {
     const REMOTE_SIZE: usize = 8;
     fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
         ctx.p.ptr(addr).map(|a| Ptr(a, Default::default()))
-    }
-}
-
-/** class AValeriaCharacter */
-pub struct AValeriaCharacter {
-    // /** Fishing : class UFishingComponent */
-    // fishing: Ptr<FishingComponent>,
-    // /** InventoryComp: UPlayerInventoryComponent */
-    // inventory: Ptr<InventoryComponent>,
-    /** Storage : class UStorageComponent */
-    pub storage: Ptr<UStorageComponent>,
-}
-impl FromRemote for AValeriaCharacter {
-    const REMOTE_SIZE: usize = 0x1A40;
-
-    fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
-        Some(Self {
-            // fishing: FromRemote::from_remote(ctx, addr + 0x9F8)?,
-            // inventory: FromRemote::from_remote(ctx, addr + 0x9C0)?,
-            storage: FromRemote::from_remote(ctx, addr + 0x9C8)?,
-        })
-    }
-}
-
-// struct FishingComponent;
-// impl FromRemote for FishingComponent {}
-// struct InventoryComponent;
-// impl FromRemote for InventoryComponent {}
-pub struct UStorageComponent {
-    pub primary_storage: FStoragePool,
-}
-impl FromRemote for UStorageComponent {
-    const REMOTE_SIZE: usize = 0x01D8;
-
-    fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
-        Some(Self {
-            primary_storage: FromRemote::from_remote(ctx, addr + 0x0148)?,
-        })
-    }
-}
-
-pub struct FStoragePool {
-    pub items_client: TArray<FValeriaItem>,
-}
-impl FromRemote for FStoragePool {
-    const REMOTE_SIZE: usize = 0x0068;
-    fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
-        Some(Self {
-            items_client: FromRemote::from_remote(ctx, addr + 0x30)?,
-        })
-    }
-}
-
-pub struct FValeriaItem {
-    pub amount: i32,
-    pub item_type: SoftPtr<UItemTypeDefinitionAsset>,
-    pub metadata: FItemMetadata,
-}
-impl FromRemote for FValeriaItem {
-    const REMOTE_SIZE: usize = 0x0058;
-    fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
-        Some(Self {
-            amount: FromRemote::from_remote(ctx, addr)?,
-            item_type: FromRemote::from_remote(ctx, addr + 0x08)?,
-            metadata: FromRemote::from_remote(ctx, addr + 0x30)?,
-        })
-    }
-}
-
-pub struct UItemTypeDefinitionAsset {
-    pub sell_value_config: FDataTableRowHandle,
-}
-impl FromRemote for UItemTypeDefinitionAsset {
-    const REMOTE_SIZE: usize = 0x0908;
-    fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
-        Some(Self {
-            sell_value_config: FromRemote::from_remote(ctx, addr + 0x0588)?,
-        })
-    }
-}
-
-pub struct FDataTableRowHandle {
-    pub row_name: FName,
-}
-impl FromRemote for FDataTableRowHandle {
-    const REMOTE_SIZE: usize = 0x0010;
-    fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
-        Some(Self {
-            row_name: FromRemote::from_remote(ctx, addr + 0x8)?,
-        })
-    }
-}
-
-pub struct FItemMetadata {
-    pub quality_stars: u8,
-}
-impl FromRemote for FItemMetadata {
-    const REMOTE_SIZE: usize = 0x0020;
-    fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
-        Some(Self {
-            quality_stars: FromRemote::from_remote(ctx, addr + 0x1)?,
-        })
     }
 }
 
@@ -290,5 +224,56 @@ impl<T: FromRemote> SoftPtr<T> {
     /// Decodes the live object as `T`, if loaded.
     pub fn get(&self, ctx: &Ctx) -> Option<T> {
         T::from_remote(ctx, self.object_addr(ctx)?)
+    }
+}
+
+remote_struct! {
+    /** class AValeriaCharacter */
+    pub struct AValeriaCharacter [size = 0x1A40] {
+        0x9C8 => pub storage: Ptr<UStorageComponent>,
+    }
+}
+
+remote_struct! {
+    /** class UStorageComponent */
+    pub struct UStorageComponent [size = 0x01D8] {
+        0x0148 => pub primary_storage: FStoragePool,
+    }
+}
+
+remote_struct! {
+    /** struct FStoragePool */
+    pub struct FStoragePool [size = 0x0068] {
+        0x0030 => pub items_client: TArray<FValeriaItem>,
+    }
+}
+
+remote_struct! {
+    /** struct FValeriaItem */
+    pub struct FValeriaItem [size = 0x0058] {
+        0x0000 => pub amount: i32,
+        0x0008 => pub item_type: SoftPtr<UItemTypeDefinitionAsset>,
+        0x0030 => pub metadata: FItemMetadata,
+    }
+}
+
+remote_struct! {
+    /** class UVAL_ItemTypeDefinitionAsset */
+    pub struct UItemTypeDefinitionAsset [size = 0x0908] {
+        0x0588 => pub sell_value_config: FDataTableRowHandle,
+    }
+}
+
+remote_struct! {
+    /** struct FDataTableRowHandle */
+    pub struct FDataTableRowHandle [size = 0x0010] {
+        0x0008 => pub row_name: FName,
+    }
+}
+
+remote_struct! {
+    /** struct FItemMetadata */
+    pub struct FItemMetadata [size = 0x0020] {
+        0x0001 => pub quality_stars: u8,
     }
 }
