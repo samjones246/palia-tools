@@ -1,20 +1,32 @@
 use crate::{
     engine::resolve_pawn,
-    palia::FValeriaItem,
-    proc::Proc,
-    remote::{Ctx, Ptr, TArray},
+    fishing::UFishingComponent,
+    offsets::ItemTypeDefinitionAsset,
+    palia::{FValeriaItem, UItemTypeDefinitionAsset},
+    remote::{Ctx, FName, Ptr, SoftPtr, TArray},
     remote_struct,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-const WORM: &str = "DA_ItemType_Bug_Worm";
-const GLOW_WORM: &str = "DA_ItemType_Bug_Glow_Worm";
+const WORM: &str = "Bug_Worm";
+const GLOW_WORM: &str = "Bug_GlowWorm";
 
 #[derive(Debug, PartialEq, Clone, Default)]
 pub struct PlayerState {
     pub storage: Option<Vec<StoredItem>>,
     pub worm_count: i32,
     pub glow_worm_count: i32,
+}
+
+#[derive(Default)]
+pub struct PlayerCache {
+    pub item_cache: ItemCache,
+}
+
+#[derive(Default)]
+pub struct ItemCache {
+    sell_row: HashMap<FName, String>,
+    missed: HashSet<FName>,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, PartialOrd, Ord)]
@@ -25,17 +37,17 @@ pub struct StoredItem {
     pub is_starred: bool,
 }
 
+#[derive(Debug)]
 struct BagContents {
     config_id: Option<i32>,
     items: HashMap<String, i32>, // asset name -> total amount
 }
 
 impl PlayerState {
-    pub fn read(p: &Proc, base: usize) -> Option<Self> {
-        let pawn = resolve_pawn(p, base)?;
-        let mut row_cache = HashMap::new();
-        let storage = read_storage(p, base, pawn, &mut row_cache);
-        let bags = read_bags(&p, base, pawn)?;
+    pub fn read(ctx: &Ctx, cache: &mut PlayerCache) -> Option<Self> {
+        let pawn = resolve_pawn(ctx.p, ctx.base)?;
+        let storage = read_storage(ctx, pawn, &mut cache.item_cache);
+        let bags = read_bags(ctx, pawn, &mut cache.item_cache)?;
         let worm_count = count_in_bags(&bags, WORM);
         let glow_worm_count = count_in_bags(&bags, GLOW_WORM);
         Some(Self {
@@ -85,30 +97,16 @@ impl PlayerState {
     }
 }
 
-fn read_storage(
-    p: &Proc,
-    base: usize,
-    pawn: usize,
-    row_cache: &mut HashMap<String, Option<String>>, // asset name -> sell row
-) -> Option<Vec<StoredItem>> {
-    let ctx = Ctx { p, base };
+fn read_storage(ctx: &Ctx, pawn: usize, cache: &mut ItemCache) -> Option<Vec<StoredItem>> {
     let ch: AValeriaCharacter = ctx.read(pawn)?;
     let items_client = ch.storage.get(&ctx)?.primary_storage.items_client;
 
     items_client
         .iter(&ctx)
         .map(|item| {
-            let asset = item.item_type.asset_name(&ctx)?;
-            let name = row_cache.entry(asset.clone()).or_insert_with(|| {
-                item.item_type
-                    .get(&ctx)?
-                    .sell_value_config
-                    .row_name
-                    .resolve(&ctx)
-            });
             Some(StoredItem {
-                asset: Some(asset),
-                name: name.clone(),
+                asset: item.item_type.asset_name(ctx),
+                name: item_name(ctx, cache, &item.item_type),
                 amount: item.amount,
                 is_starred: item.metadata.quality_stars > 0,
             })
@@ -116,8 +114,7 @@ fn read_storage(
         .collect::<Option<Vec<StoredItem>>>()
 }
 
-fn read_bags(p: &Proc, base: usize, pawn: usize) -> Option<Vec<BagContents>> {
-    let ctx = Ctx { p, base };
+fn read_bags(ctx: &Ctx, pawn: usize, cache: &mut ItemCache) -> Option<Vec<BagContents>> {
     let ch: AValeriaCharacter = ctx.read(pawn)?;
     ch.inventory
         .get(&ctx)?
@@ -126,7 +123,7 @@ fn read_bags(p: &Proc, base: usize, pawn: usize) -> Option<Vec<BagContents>> {
         .map(|bag| {
             let mut items = HashMap::new();
             bag.slots.iter(&ctx).for_each(|item| {
-                if let Some(name) = item.item_type.asset_name(&ctx) {
+                if let Some(name) = item_name(ctx, cache, &item.item_type) {
                     *items.entry(name).or_insert(0) += item.amount;
                 }
             });
@@ -138,6 +135,35 @@ fn read_bags(p: &Proc, base: usize, pawn: usize) -> Option<Vec<BagContents>> {
         .collect()
 }
 
+fn item_name(
+    ctx: &Ctx,
+    cache: &mut ItemCache,
+    item_type: &SoftPtr<UItemTypeDefinitionAsset>,
+) -> Option<String> {
+    let key = item_type.asset_fname();
+    if key.is_none() {
+        return None;
+    }
+    if let Some(row) = cache.sell_row.get(&key) {
+        return Some(row.clone());
+    }
+
+    let Some(obj) = item_type.object_addr(ctx) else {
+        if cache.missed.insert(key) {
+            eprintln!(
+                "item type not resolvable via weak ptr: {:?}",
+                item_type.asset_name(ctx)
+            );
+        }
+        return None;
+    };
+    let row = item_type
+        .get(ctx)
+        .and_then(|it| it.sell_value_config.row_name.resolve(ctx))?;
+    cache.sell_row.insert(key, row.clone());
+    Some(row)
+}
+
 fn count_in_bags(bags: &[BagContents], item_name: &str) -> i32 {
     bags.iter().filter_map(|bag| bag.items.get(item_name)).sum()
 }
@@ -145,6 +171,7 @@ fn count_in_bags(bags: &[BagContents], item_name: &str) -> i32 {
 remote_struct! {
     /** class AValeriaCharacter */
     pub struct AValeriaCharacter [size = 0x1A40] {
+        0x09F8 => pub fishing: Ptr<UFishingComponent>,
         0x09C0 => pub inventory: Ptr<UInventoryComponent>,
         0x09C8 => pub storage: Ptr<UStorageComponent>,
     }

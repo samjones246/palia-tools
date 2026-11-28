@@ -1,8 +1,11 @@
 use std::{thread, time::Duration};
 
+use chrono::DurationRound;
+
 use crate::fishing::{BaitType, FishingAction};
 use crate::logger::Logger;
-use crate::proc::{Proc, try_attach};
+use crate::proc::try_attach;
+use crate::remote::Ctx;
 use crate::state::{State, StateCache};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -59,14 +62,14 @@ fn sleep_unless_quit(dur: Duration) -> bool {
     quitting()
 }
 
-fn run(p: &Proc, base: usize) {
+fn run(ctx: &Ctx) {
     let mut last = State::default();
     let mut cache = StateCache::default();
     let logger = Logger::open("Z:/Users/samjo/repos/palia-tools/fish.db").expect("open db");
     let mut logged_storage = false;
 
-    while !quitting() && p.is_alive() {
-        if let Some(state) = State::read(p, base, &mut cache) {
+    while !quitting() && ctx.p.is_alive() {
+        if let Some(state) = State::read(ctx, &mut cache) {
             if !logged_storage {
                 state.player.log_top_storage(10);
                 logged_storage = true;
@@ -78,7 +81,6 @@ fn run(p: &Proc, base: usize) {
                     cache.fishing.bait_consumed = Some(BaitType::Worm);
                 }
             }
-            // state.fishing.log_diff(&last.fishing);
             state.fishing.log_catches(
                 &last.fishing,
                 &mut cache.fishing,
@@ -103,8 +105,9 @@ fn main() {
     while !quitting() {
         match try_attach(PROCESS_NAME) {
             Some((base, p)) => {
+                let ctx = Ctx::new(&p, base);
                 announced = false;
-                run(&p, base);
+                run(&ctx);
                 if !quitting() {
                     println!("Game closed. Waiting for it to start again...");
                 }

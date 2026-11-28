@@ -2,7 +2,7 @@ use num_enum::TryFromPrimitive;
 
 use crate::{
     remote::{FName, SoftPtr},
-    remote_struct,
+    remote_enum, remote_struct, uobject,
 };
 
 #[derive(Debug, PartialEq, Eq, Clone, PartialOrd, Ord, TryFromPrimitive)]
@@ -16,6 +16,7 @@ pub enum ItemRarity {
     Epic,
     Legendary,
 }
+remote_enum!(ItemRarity);
 
 #[derive(Debug, PartialEq, Eq, Clone, PartialOrd, Ord, TryFromPrimitive)]
 #[repr(u8)]
@@ -28,6 +29,7 @@ pub enum ItemQuality {
     Impeccable,
     Perfect,
 }
+remote_enum!(ItemQuality);
 
 #[derive(Debug, PartialEq, Eq, Clone, PartialOrd, Ord, TryFromPrimitive)]
 #[repr(u8)]
@@ -59,6 +61,7 @@ remote_struct! {
         0x0588 => pub sell_value_config: FDataTableRowHandle,
     }
 }
+uobject!(UItemTypeDefinitionAsset);
 
 remote_struct! {
     /** struct FDataTableRowHandle */

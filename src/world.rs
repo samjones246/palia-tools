@@ -1,4 +1,4 @@
-use crate::{palia::TimePeriod, proc::Proc};
+use crate::{palia::TimePeriod, proc::Proc, remote::Ctx};
 use std::time::{Duration, Instant};
 
 const SEARCH_INTERVAL: Duration = Duration::from_secs(1);
@@ -17,7 +17,9 @@ pub struct WorldCache {
 }
 
 impl WorldState {
-    pub fn read(p: &Proc, base: usize, cache: &mut WorldCache) -> Option<Self> {
+    pub fn read(ctx: &Ctx, cache: &mut WorldCache) -> Option<Self> {
+        let p = ctx.p;
+        let base = ctx.base;
         let world = p.world(base)?;
         let env_manager = cache.env_manager(p, base, world);
         let current_time = env_manager.and_then(|em| p.f32(em + 0x458));

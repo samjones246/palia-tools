@@ -1,13 +1,13 @@
-use num_enum::TryFromPrimitive;
-
 use crate::{
     engine::resolve_pawn,
     logger::{CatchEvent, Logger},
-    offsets,
-    palia::{ItemRarity, TimePeriod},
-    proc::Proc,
+    palia::{ItemRarity, TimePeriod, UItemTypeDefinitionAsset},
+    player::AValeriaCharacter,
+    remote::{Ctx, FName, Ptr, SoftPtr, TArray, WeakPtr},
+    remote_enum, remote_struct, uobject,
 };
-use offsets::*;
+use num_enum;
+use num_enum::TryFromPrimitive;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, PartialOrd, Ord, TryFromPrimitive)]
 #[repr(u8)]
@@ -36,14 +36,7 @@ pub enum FishingResult {
     CancelledCast,
     EmptyHanded,
 }
-
-#[derive(Debug, PartialEq, Eq, Clone, PartialOrd, Ord, Default)]
-pub struct WaterBody {
-    map: String,
-    kind: String,
-    actor: String,
-    info: WaterBodyInfo,
-}
+remote_enum!(FishingAction, FishingResult);
 
 #[derive(Debug, PartialEq, Eq, Clone, PartialOrd, Ord, Default)]
 pub struct FishingState {
@@ -52,15 +45,16 @@ pub struct FishingState {
     pub fish_blueprint: Option<String>,
     pub fish_rarity: Option<ItemRarity>,
     pub fish_variants: Vec<String>,
-    pub water_body: Option<WaterBody>,
-    pub additional_rewards: Option<Vec<AdditionalReward>>,
-    pub reward: Option<AdditionalReward>,
+    pub water_body_config_asset: Option<String>,
+    pub reward: Option<Reward>,
+    pub additional_rewards: Option<Vec<Reward>>,
 }
 
 #[derive(Default)]
 pub struct FishingCache {
-    pub water_body: Option<WaterBody>,
+    pub water_body_config_asset: Option<String>,
     pub bait_consumed: Option<BaitType>,
+    pub config_info: Option<(usize, ConfigInfo)>,
 }
 
 #[derive(Debug)]
@@ -70,68 +64,62 @@ pub enum BaitType {
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, PartialOrd, Ord)]
-pub struct AdditionalReward {
+pub struct Reward {
     item_name: Option<String>,
     currency_name: Option<String>,
     item_amount: i32,
     currency_amount: i32,
 }
+impl Reward {
+    fn from_reward(ctx: &Ctx, r: &FQuestRewardConfig) -> Self {
+        Self {
+            item_name: r.item_type.name(ctx),
+            currency_name: r.currency_config.name(ctx),
+            item_amount: r.item_amount,
+            currency_amount: r.currency_amount,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct ConfigInfo {
+    rarity: ItemRarity,
+    reward: Reward,
+    additional_rewards: Vec<Reward>,
+}
 
 impl FishingState {
-    pub fn read(p: &Proc, base: usize, cache: &mut FishingCache) -> Option<Self> {
-        let pawn = resolve_pawn(p, base)?;
-        let component = p.ptr(pawn + ValeriaCharacter::FISHING)?;
+    pub fn read(ctx: &Ctx, cache: &mut FishingCache) -> Option<Self> {
+        let pawn = resolve_pawn(ctx.p, ctx.base)?;
+        let ch: AValeriaCharacter = ctx.read(pawn)?;
+        let comp = ch.fishing.get(&ctx)?;
+        let vs = &comp.view_state_on_server;
 
-        let view_state = component + FishingComponent::VIEW_STATE_ON_SERVER;
-        let action = p
-            .byte(view_state + FishingMiniGameViewState::STATE)
-            .and_then(|b| FishingAction::try_from(b).ok());
-        let result = p
-            .byte(view_state + FishingMiniGameViewState::END_STATE)
-            .and_then(|b| FishingResult::try_from(b).ok());
-        let fish_bp_name = p.fname_at(
-            base,
-            view_state + FishingMiniGameViewState::FISH_BLUEPRINT + 0x10,
-        );
-        let fish_variants =
-            p.read_tag_array(base, view_state + FishingMiniGameViewState::FISH_VARIANTS);
+        let fish_variants = vs
+            .fish_variants
+            .iter(&ctx)
+            .filter_map(|fname| fname.resolve(&ctx))
+            .collect();
 
-        let config = p.ptr(
-            component + FishingComponent::START_FISHING_PARAMS + StartFishingParams::FISH_TO_CATCH,
-        );
-        let reward = config
-            .and_then(|addr| p.ptr(addr + FishMinigameConfig::REWARD))
-            .and_then(|addr| p.additional_reward(base, addr));
-        let additional_rewards = config
-            .and_then(|addr| {
-                p.tarray(
-                    addr + FishMinigameConfig::ADDITIONAL_REWARDS,
-                    FishMinigameConfig::SIZEOF,
-                )
-            })
-            .and_then(|rewards| {
-                rewards
-                    .iter()
-                    .map(|addr| p.additional_reward(base, *addr))
-                    .collect::<Option<Vec<AdditionalReward>>>()
-            });
-        let fish_rarity = config
-            .and_then(|addr| p.byte(addr + FishMinigameConfig::FISH_RARITY))
-            .and_then(|b| ItemRarity::try_from(b).ok());
+        let info = config_info(ctx, cache, &comp.start_fishing_params.fish_to_catch);
+        let water_body_config_asset = comp
+            .previous_source_water_body
+            .get(ctx)
+            .and_then(|wb| wb.fish_minigame_water_body_component.asset_name(ctx));
 
-        let water_body = read_water_body(p, base, component);
-        if water_body != None && water_body != cache.water_body {
-            cache.water_body = water_body.clone();
+        if let Some(asset) = water_body_config_asset.clone() {
+            cache.water_body_config_asset = Some(asset);
         }
+
         Some(Self {
-            action,
-            result,
-            fish_blueprint: fish_bp_name,
-            fish_rarity,
+            action: Some(vs.state),
+            result: Some(vs.end_state),
+            fish_blueprint: vs.fish_blueprint.asset_name(&ctx),
+            fish_rarity: info.as_ref().map(|i| i.rarity.clone()),
             fish_variants,
-            water_body,
-            reward,
-            additional_rewards,
+            water_body_config_asset,
+            reward: info.as_ref().map(|i| i.reward.clone()),
+            additional_rewards: info.as_ref().map(|i| i.additional_rewards.clone()),
         })
     }
     pub fn log_diff(&self, last: &Self) {
@@ -143,7 +131,7 @@ impl FishingState {
             fish_blueprint,
             fish_rarity,
             fish_variants,
-            water_body,
+            water_body_config_asset,
             reward,
             additional_rewards,
         );
@@ -163,10 +151,6 @@ impl FishingState {
             .fish_variants
             .iter()
             .any(|v| v == "Variant.StarQuality");
-        let water_body_config_asset = cache
-            .water_body
-            .as_ref()
-            .and_then(|b| b.info.config_asset.clone());
         match self.result {
             Some(FishingResult::Success) | Some(FishingResult::Failure) => {
                 let ev = CatchEvent {
@@ -175,7 +159,7 @@ impl FishingState {
                     fish_asset: self.fish_blueprint.clone(),
                     is_starred: Some(is_starred),
                     bait: cache.bait_consumed.as_ref().map(|b| format!("{b:?}")),
-                    water_body: water_body_config_asset,
+                    water_body: cache.water_body_config_asset.clone(),
                     game_time: *current_time,
                     time_period: current_time_period.as_ref().map(|p| format!("{p:?}")),
                 };
@@ -190,65 +174,90 @@ impl FishingState {
     }
 }
 
-fn read_water_body(p: &Proc, base: usize, comp: usize) -> Option<WaterBody> {
-    let (i, s) = p.u32(comp + 0x8E8).zip(p.u32(comp + 0x8E8 + 4))?;
-    if i == 0 && s == 0 {
+fn config_info(
+    ctx: &Ctx,
+    cache: &mut FishingCache,
+    ptr: &Ptr<UFishMinigameConfig>,
+) -> Option<ConfigInfo> {
+    if ptr.is_null() {
         return None;
     }
-
-    let wb_comp = p.gobject_by_index(base, i, s)?;
-    let actor = p.ptr(wb_comp + 0x20)?; // component's Outer = owning actor
-    let level = p.ptr(actor + 0x20)?; // PersistentLevel (or a sublevel)
-    let world = p.ptr(level + 0x20)?; // Village_Root
-
-    let class = p.uobj_class_name(base, actor)?; // e.g. "BP_WaterBody_Lake_C"
-    let kind = class.to_string();
-    let body_info = read_water_body_info(p, base, wb_comp);
-
-    Some(WaterBody {
-        map: p.uobj_name(base, world)?,
-        kind,
-        actor: p.uobj_name(base, actor)?,
-        info: body_info,
-    })
+    if let Some((addr, info)) = &cache.config_info {
+        if *addr == ptr.addr() {
+            return Some(info.clone());
+        } // same fish config: reuse
+    }
+    let config = ptr.get(ctx)?;
+    let info = ConfigInfo {
+        rarity: config.fish_rarity,
+        reward: Reward::from_reward(ctx, &config.reward),
+        additional_rewards: config
+            .additional_rewards
+            .iter(ctx)
+            .map(|r| Reward::from_reward(ctx, &r))
+            .collect(),
+    };
+    cache.config_info = Some((ptr.addr(), info.clone()));
+    Some(info)
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, PartialOrd, Ord, Default)]
-struct WaterBodyInfo {
-    config_asset: Option<String>, // asset name from the soft ptr, always available
-    tag: Option<String>,          // the gameplay tag, if the config object was found
-    variants: Option<Vec<String>>,
-}
-
-fn read_water_body_info(p: &Proc, base: usize, wb_comp: usize) -> WaterBodyInfo {
-    let sp = wb_comp + ValeriaWaterBodyComponent::FISH_MINIGAME_WATER_BODY_CONFIG;
-    let config_asset = p.fname_at(base, sp + 0x10);
-
-    // 1. fast path: the weak pointer is already resolved
-    let config_obj = p
-        .u32(sp)
-        .zip(p.u32(sp + 4))
-        .filter(|&(i, s)| i != 0 || s != 0)
-        .and_then(|(i, s)| p.gobject_by_index(base, i, s));
-
-    let tag = config_obj
-        .and_then(|addr| p.fname_at(base, addr + FishMinigameWaterBodyConfig::WATER_BODY_TAG));
-    let variants = config_obj
-        .map(|addr| p.read_tag_array(base, addr + FishMinigameWaterBodyConfig::VARIANTS_TO_APPLY));
-    WaterBodyInfo {
-        config_asset,
-        tag,
-        variants,
+remote_struct! {
+    pub struct UFishingComponent [size = 0x0900] {
+        0x00F0 => pub view_state_on_server: FFishingMinigameViewState,
+        0x07E0 => pub start_fishing_params: FStartFishingParams,
+        0x8E8 => pub previous_source_water_body: WeakPtr<UValeriaWaterBodyComponent>,
     }
 }
 
-impl Proc {
-    fn additional_reward(&self, base: usize, addr: usize) -> Option<AdditionalReward> {
-        Some(AdditionalReward {
-            item_name: self.ptr(addr + 0x20).and_then(|o| self.uobj_name(base, o)),
-            currency_name: self.ptr(addr + 0x98).and_then(|o| self.uobj_name(base, o)),
-            item_amount: self.i32(addr + 0x28)?,
-            currency_amount: self.i32(addr + 0xA0)?,
-        })
+remote_struct! {
+    pub struct FFishingMinigameViewState [size = 0x0130] {
+            0x0000 => pub state: FishingAction,
+            0x0001 => pub end_state: FishingResult,
+            0x0098 => pub fish_blueprint: SoftPtr<usize>,
+            0x00C0 => pub fish_variants: TArray<FName>,
     }
 }
+
+remote_struct! {
+    pub struct FStartFishingParams [size = 0x0090] {
+        0x0008 => pub fish_to_catch: Ptr<UFishMinigameConfig>,
+    }
+}
+
+remote_struct! {
+    pub struct UFishMinigameConfig [size = 0x0388] {
+        0x0314 => pub fish_rarity: ItemRarity,
+        0x00C0 => pub reward: FQuestRewardConfig,
+        0x02E8 => pub additional_rewards: TArray<FQuestRewardConfig>,
+    }
+}
+
+remote_struct! {
+    pub struct FQuestRewardConfig [size = 0x0228] {
+        0x0020 => pub item_type: Ptr<UItemTypeDefinitionAsset>,
+        0x0028 => pub item_amount: i32,
+        0x0098 => pub currency_config: Ptr<UCurrencyConfig>,
+        0x00A0 => pub currency_amount: i32,
+    }
+}
+
+remote_struct! {
+    pub struct UCurrencyConfig [size = 0x0080] {}
+}
+
+remote_struct! {
+    pub struct UValeriaWaterBodyComponent [size = 0x01A0] {
+        0x00D0 => pub fish_minigame_water_body_component: SoftPtr<UFishMinigameWaterBodyConfig>
+    }
+}
+
+remote_struct! {
+    pub struct UFishMinigameWaterBodyConfig [size = 0x0250] {}
+}
+
+uobject!(
+    UFishingComponent,
+    UFishMinigameConfig,
+    UCurrencyConfig,
+    UValeriaWaterBodyComponent
+);

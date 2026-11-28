@@ -1,6 +1,7 @@
-use std::marker::PhantomData;
+use std::{cell::RefCell, collections::HashMap, marker::PhantomData};
 
 use crate::proc::Proc;
+pub use num_enum;
 
 /** Context for a module in a process. */
 pub struct Ctx<'a> {
@@ -8,9 +9,17 @@ pub struct Ctx<'a> {
     pub p: &'a Proc,
     /** Base address of the target module. */
     pub base: usize,
+    names: RefCell<HashMap<(u32, u32), String>>,
 }
 
 impl<'a> Ctx<'a> {
+    pub fn new(p: &'a Proc, base: usize) -> Self {
+        Self {
+            p,
+            base,
+            names: RefCell::new(HashMap::new()),
+        }
+    }
     pub fn read<T: FromRemote>(&self, addr: usize) -> Option<T> {
         T::from_remote(self, addr)
     }
@@ -49,6 +58,7 @@ macro_rules! remote_struct {
     ) => {
         $(#[$meta])*
         $vis struct $name {
+            pub remote_addr: usize,
             $( $(#[$fmeta])* $fvis $field: $ty, )*
         }
 
@@ -57,6 +67,7 @@ macro_rules! remote_struct {
 
             fn from_remote(ctx: &$crate::remote::Ctx, addr: usize) -> Option<Self> {
                 Some(Self {
+                    remote_addr: addr,
                     $( $field: <$ty as $crate::remote::FromRemote>::from_remote(&ctx, addr + $off)?, )*
                 })
             }
@@ -72,8 +83,39 @@ macro_rules! remote_struct {
     };
 }
 
+#[macro_export]
+macro_rules! remote_enum {
+    ($($t:ty),+ $(,)?) => {$(
+        impl $crate::remote::FromRemote for $t {
+            const REMOTE_SIZE: usize =
+                ::std::mem::size_of::<<$t as num_enum::TryFromPrimitive>::Primitive>();
+
+            fn from_remote(ctx: &$crate::remote::Ctx, addr: usize) -> Option<Self> {
+                let raw = <<$t as num_enum::TryFromPrimitive>::Primitive
+                    as $crate::remote::FromRemote>::from_remote(ctx, addr)?;
+                <$t as num_enum::TryFromPrimitive>::try_from_primitive(raw).ok()
+            }
+        }
+    )+};
+}
+
 /** Pointer to an object. */
 pub struct Ptr<T>(pub usize, std::marker::PhantomData<T>);
+impl<T> Ptr<T> {
+    pub fn addr(&self) -> usize {
+        self.0
+    }
+    pub fn name(&self, ctx: &Ctx) -> Option<String> {
+        FName::from_remote(ctx, self.0 + OFF_UOBJECT_NAME)?.resolve(ctx)
+    }
+    pub fn class_name(&self, ctx: &Ctx) -> Option<String> {
+        let cls = ctx.p.ptr(self.0 + OFF_UOBJECT_CLASS)?;
+        FName::from_remote(ctx, cls + OFF_UOBJECT_NAME)?.resolve(ctx)
+    }
+    pub fn is_null(&self) -> bool {
+        self.0 < 0x10000
+    }
+}
 impl<T: FromRemote> Ptr<T> {
     pub fn get(&self, ctx: &Ctx) -> Option<T> {
         T::from_remote(ctx, self.0)
@@ -82,7 +124,8 @@ impl<T: FromRemote> Ptr<T> {
 impl<T: FromRemote> FromRemote for Ptr<T> {
     const REMOTE_SIZE: usize = 8;
     fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
-        ctx.p.ptr(addr).map(|a| Ptr(a, Default::default()))
+        let raw = u64::from_le_bytes(ctx.p.read::<8>(addr)?) as usize;
+        Some(Ptr(raw, PhantomData))
     }
 }
 
@@ -141,7 +184,7 @@ impl<T: FromRemote> TArray<T> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub struct FName {
     index: u32,
     number: u32,
@@ -156,7 +199,13 @@ impl FName {
         if self.is_none() {
             return None;
         }
-        ctx.p.fname(ctx.base, self.index, self.number)
+        let key = (self.index, self.number);
+        if let Some(name) = ctx.names.borrow().get(&key) {
+            return Some(name.clone());
+        }
+        let name = ctx.p.fname(ctx.base, self.index, self.number)?;
+        ctx.names.borrow_mut().insert(key, name.clone());
+        Some(name)
     }
 }
 
@@ -209,6 +258,9 @@ impl<T> SoftPtr<T> {
     pub fn asset_name(&self, ctx: &Ctx) -> Option<String> {
         self.asset.resolve(ctx)
     }
+    pub fn asset_fname(&self) -> FName {
+        self.asset
+    }
 
     /// Address of the live object, if the asset is already loaded.
     pub fn object_addr(&self, ctx: &Ctx) -> Option<usize> {
@@ -225,4 +277,146 @@ impl<T: FromRemote> SoftPtr<T> {
     pub fn get(&self, ctx: &Ctx) -> Option<T> {
         T::from_remote(ctx, self.object_addr(ctx)?)
     }
+}
+
+/// TWeakObjectPtr<T>: { int32 ObjectIndex; int32 ObjectSerialNumber }
+pub struct WeakPtr<T> {
+    index: u32,
+    serial: u32,
+    _marker: PhantomData<T>,
+}
+
+// Manual impls so T needn't be Clone/Copy/Debug.
+impl<T> Clone for WeakPtr<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for WeakPtr<T> {}
+impl<T> std::fmt::Debug for WeakPtr<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "WeakPtr({}, {})", self.index, self.serial)
+    }
+}
+impl<T> PartialEq for WeakPtr<T> {
+    fn eq(&self, o: &Self) -> bool {
+        self.index == o.index && self.serial == o.serial
+    }
+}
+impl<T> Eq for WeakPtr<T> {}
+
+impl<T> FromRemote for WeakPtr<T> {
+    const REMOTE_SIZE: usize = 8;
+
+    fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
+        let b = ctx.p.read::<8>(addr)?;
+        Some(Self {
+            index: u32::from_le_bytes(b[0..4].try_into().unwrap()),
+            serial: u32::from_le_bytes(b[4..8].try_into().unwrap()),
+            _marker: PhantomData,
+        })
+    }
+}
+
+impl<T> WeakPtr<T> {
+    /// A never-assigned weak pointer is all zeroes (a valid state, not an error).
+    pub fn is_null(&self) -> bool {
+        self.index == 0 && self.serial == 0
+    }
+
+    /// Address of the live object, or None if null, the slot was reused (stale), or the read failed.
+    pub fn object_addr(&self, ctx: &Ctx) -> Option<usize> {
+        if self.is_null() {
+            return None;
+        }
+        ctx.p.gobject_by_index(ctx.base, self.index, self.serial)
+    }
+
+    pub fn is_valid(&self, ctx: &Ctx) -> bool {
+        self.object_addr(ctx).is_some()
+    }
+
+    pub fn name(&self, ctx: &Ctx) -> Option<String> {
+        FName::from_remote(ctx, self.object_addr(ctx)? + OFF_UOBJECT_NAME)?.resolve(ctx)
+    }
+
+    pub fn class_name(&self, ctx: &Ctx) -> Option<String> {
+        let cls = ctx.p.ptr(self.object_addr(ctx)? + OFF_UOBJECT_CLASS)?;
+        FName::from_remote(ctx, cls + OFF_UOBJECT_NAME)?.resolve(ctx)
+    }
+
+    pub fn outer_chain(&self, ctx: &Ctx) -> Vec<String> {
+        // same loop as UObject::outer_chain, starting from the resolved address
+        let mut out = Vec::new();
+        let mut cur = self.object_addr(ctx);
+        for _ in 0..8 {
+            let Some(a) = cur else { break };
+            if let Some(n) =
+                FName::from_remote(ctx, a + OFF_UOBJECT_NAME).and_then(|f| f.resolve(ctx))
+            {
+                out.push(n);
+            }
+            cur = ctx.p.ptr(a + OFF_UOBJECT_OUTER);
+        }
+        out
+    }
+}
+
+impl<T: FromRemote> WeakPtr<T> {
+    /// Decode the live object as T.
+    pub fn get(&self, ctx: &Ctx) -> Option<T> {
+        T::from_remote(ctx, self.object_addr(ctx)?)
+    }
+}
+
+pub const OFF_UOBJECT_CLASS: usize = 0x10;
+pub const OFF_UOBJECT_NAME: usize = 0x18;
+pub const OFF_UOBJECT_OUTER: usize = 0x20;
+
+pub trait UObject {
+    fn addr(&self) -> usize;
+
+    fn fname(&self, ctx: &Ctx) -> Option<FName> {
+        FName::from_remote(ctx, self.addr() + OFF_UOBJECT_NAME)
+    }
+    fn name(&self, ctx: &Ctx) -> Option<String> {
+        self.fname(ctx)?.resolve(ctx)
+    }
+    fn class_addr(&self, ctx: &Ctx) -> Option<usize> {
+        ctx.p.ptr(self.addr() + OFF_UOBJECT_CLASS)
+    }
+    fn class_name(&self, ctx: &Ctx) -> Option<String> {
+        FName::from_remote(ctx, self.class_addr(ctx)? + OFF_UOBJECT_NAME)?.resolve(ctx)
+    }
+    fn outer_addr(&self, ctx: &Ctx) -> Option<usize> {
+        ctx.p.ptr(self.addr() + OFF_UOBJECT_OUTER)
+    }
+    /// This object's name, then each outer's, e.g. ["ValeriaWaterBody", "BP_WaterBody_Lake_C_...", "PersistentLevel", ...]
+    fn outer_chain(&self, ctx: &Ctx) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut cur = Some(self.addr());
+        for _ in 0..8 {
+            let Some(a) = cur else { break };
+            if let Some(n) =
+                FName::from_remote(ctx, a + OFF_UOBJECT_NAME).and_then(|f| f.resolve(ctx))
+            {
+                out.push(n);
+            }
+            cur = ctx.p.ptr(a + OFF_UOBJECT_OUTER);
+        }
+        out
+    }
+    /// Class default objects (templates) are named "Default__<Class>".
+    fn is_default_object(&self, ctx: &Ctx) -> bool {
+        self.name(ctx).is_some_and(|n| n.starts_with("Default__"))
+    }
+}
+
+#[macro_export]
+macro_rules! uobject {
+    ($($t:ty),+ $(,)?) => {$(
+        impl $crate::remote::UObject for $t {
+            fn addr(&self) -> usize { self.remote_addr }
+        }
+    )+};
 }
