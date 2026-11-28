@@ -1,10 +1,9 @@
 use std::{thread, time::Duration};
 
-use chrono::DurationRound;
-
 use crate::fishing::{BaitType, FishingAction};
 use crate::logger::Logger;
 use crate::proc::try_attach;
+use crate::prof::Prof;
 use crate::remote::Ctx;
 use crate::state::{State, StateCache};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,6 +36,7 @@ pub mod offsets;
 pub mod palia;
 pub mod player;
 pub mod proc;
+pub mod prof;
 pub mod remote;
 pub mod state;
 pub mod world;
@@ -66,10 +66,13 @@ fn run(ctx: &Ctx) {
     let mut last = State::default();
     let mut cache = StateCache::default();
     let logger = Logger::open("Z:/Users/samjo/repos/palia-tools/fish.db").expect("open db");
+    let mut prof = Prof::default();
     let mut logged_storage = false;
 
     while !quitting() && ctx.p.is_alive() {
-        if let Some(state) = State::read(ctx, &mut cache) {
+        let start = chrono::Local::now().timestamp_millis();
+        if let Some(state) = State::read(ctx, &mut cache, &mut prof) {
+            // prof.tick();
             if !logged_storage {
                 state.player.log_top_storage(10);
                 logged_storage = true;
@@ -90,6 +93,8 @@ fn run(ctx: &Ctx) {
             );
             last = state;
         }
+        let duration = chrono::Local::now().timestamp_millis() - start;
+        // println!("{duration}ms");
         sleep_unless_quit(Duration::from_millis(100)); // sleeps on failed reads too
     }
 }

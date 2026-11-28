@@ -1,7 +1,6 @@
 use crate::{
     engine::resolve_pawn,
     fishing::UFishingComponent,
-    offsets::ItemTypeDefinitionAsset,
     palia::{FValeriaItem, UItemTypeDefinitionAsset},
     remote::{Ctx, FName, Ptr, SoftPtr, TArray},
     remote_struct,
@@ -20,6 +19,7 @@ pub struct PlayerState {
 
 #[derive(Default)]
 pub struct PlayerCache {
+    pub storage: Option<Vec<StoredItem>>,
     pub item_cache: ItemCache,
 }
 
@@ -46,7 +46,7 @@ struct BagContents {
 impl PlayerState {
     pub fn read(ctx: &Ctx, cache: &mut PlayerCache) -> Option<Self> {
         let pawn = resolve_pawn(ctx.p, ctx.base)?;
-        let storage = read_storage(ctx, pawn, &mut cache.item_cache);
+        let storage = read_storage(ctx, pawn, cache);
         let bags = read_bags(ctx, pawn, &mut cache.item_cache)?;
         let worm_count = count_in_bags(&bags, WORM);
         let glow_worm_count = count_in_bags(&bags, GLOW_WORM);
@@ -97,21 +97,26 @@ impl PlayerState {
     }
 }
 
-fn read_storage(ctx: &Ctx, pawn: usize, cache: &mut ItemCache) -> Option<Vec<StoredItem>> {
+fn read_storage(ctx: &Ctx, pawn: usize, cache: &mut PlayerCache) -> Option<Vec<StoredItem>> {
+    if let Some(storage) = cache.storage.as_ref() {
+        return Some(storage.clone());
+    }
     let ch: AValeriaCharacter = ctx.read(pawn)?;
     let items_client = ch.storage.get(&ctx)?.primary_storage.items_client;
 
-    items_client
+    let storage = items_client
         .iter(&ctx)
         .map(|item| {
             Some(StoredItem {
                 asset: item.item_type.asset_name(ctx),
-                name: item_name(ctx, cache, &item.item_type),
+                name: item_name(ctx, &mut cache.item_cache, &item.item_type),
                 amount: item.amount,
                 is_starred: item.metadata.quality_stars > 0,
             })
         })
-        .collect::<Option<Vec<StoredItem>>>()
+        .collect::<Option<Vec<StoredItem>>>();
+    cache.storage = storage.clone();
+    storage
 }
 
 fn read_bags(ctx: &Ctx, pawn: usize, cache: &mut ItemCache) -> Option<Vec<BagContents>> {

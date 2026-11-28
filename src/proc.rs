@@ -1,4 +1,5 @@
 use std::mem::size_of;
+use std::sync::atomic::Ordering::Relaxed;
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
@@ -8,6 +9,8 @@ use windows::Win32::System::Threading::OpenProcess;
 use windows::Win32::System::Threading::PROCESS_QUERY_INFORMATION;
 use windows::Win32::System::Threading::PROCESS_VM_READ;
 
+use crate::prof::READS;
+
 const STILL_ACTIVE: u32 = 259;
 
 pub struct Proc(pub HANDLE);
@@ -16,6 +19,7 @@ impl Proc {
     pub fn read<const N: usize>(&self, addr: usize) -> Option<[u8; N]> {
         let mut buf = [0u8; N];
         let mut n = 0usize;
+        READS.fetch_add(1, Relaxed);
         unsafe {
             ReadProcessMemory(
                 self.0,
@@ -54,6 +58,7 @@ impl Proc {
     pub fn read_vec(&self, addr: usize, len: usize) -> Option<Vec<u8>> {
         let mut buf = vec![0u8; len];
         let mut n = 0usize;
+        READS.fetch_add(1, Relaxed);
         unsafe {
             ReadProcessMemory(
                 self.0,
