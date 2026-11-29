@@ -1,7 +1,7 @@
 use num_enum::TryFromPrimitive;
 
 use crate::{
-    remote::{FName, SoftPtr},
+    remote::{FName, Ptr, SoftPtr, TArray, WeakPtr},
     remote_enum, remote_struct, uobject,
 };
 
@@ -40,6 +40,7 @@ pub enum TimePeriod {
     Night,
     Custom,
 }
+remote_enum!(TimePeriod);
 
 pub fn game_clock(t: f32) -> (u32, u32) {
     let minutes = (t.rem_euclid(1.0) * 24.0 * 60.0).floor() as u32 % (24 * 60);
@@ -74,5 +75,105 @@ remote_struct! {
     /** struct FItemMetadata */
     pub struct FItemMetadata [size = 0x0020] {
         0x0001 => pub quality_stars: u8,
+    }
+}
+
+remote_struct! {
+    /** class AValeriaCharacter */
+    pub struct AValeriaCharacter [size = 0x1A40] {
+        0x09F8 => pub fishing: Ptr<UFishingComponent>,
+        0x09C0 => pub inventory: Ptr<UInventoryComponent>,
+        0x09C8 => pub storage: Ptr<UStorageComponent>,
+    }
+}
+
+remote_struct! {
+    /** class UStorageComponent */
+    pub struct UStorageComponent [size = 0x01D8] {
+        0x0148 => pub primary_storage: FStoragePool,
+    }
+}
+
+remote_struct! {
+    /** struct FStoragePool */
+    pub struct FStoragePool [size = 0x0068] {
+        0x0030 => pub items_client: TArray<FValeriaItem>,
+    }
+}
+
+remote_struct! {
+    pub struct UInventoryComponent [size = 0x0158] {
+        0x00E8 => pub bags: TArray<FInventoryBag>
+    }
+}
+
+remote_struct! {
+    pub struct FInventoryBag [size = 0x0018] {
+        0x0000 => pub slots: TArray<FValeriaItem>,
+        0x0010 => pub inventory_bag_config_id: i32,
+    }
+}
+
+remote_struct! {
+    pub struct UFishingComponent [size = 0x09C0] {
+        0x00F0 => pub view_state_on_server: FFishingMinigameViewState,
+        0x08E8 => pub previous_source_water_body: WeakPtr<UValeriaWaterBodyComponent>,
+    }
+}
+
+remote_struct! {
+    pub struct FFishingMinigameViewState [size = 0x0130] {
+            0x0000 => pub state: FishingAction,
+            0x0001 => pub end_state: FishingResult,
+            0x0098 => pub fish_blueprint: SoftPtr<usize>,
+            0x00C0 => pub fish_variants: TArray<FName>,
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, PartialOrd, Ord, TryFromPrimitive)]
+#[repr(u8)]
+pub enum FishingAction {
+    Inactive,
+    AimingCast,
+    CancellingCast,
+    DeployingCast,
+    SelectingLoot,
+    Waiting,
+    Nibbling,
+    Biting,
+    Reeling,
+    Finished,
+    Catching,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, PartialOrd, Ord, TryFromPrimitive, Default)]
+#[repr(u8)]
+pub enum FishingResult {
+    #[default]
+    None,
+    Success,
+    Failure,
+    Cancelled,
+    CancelledCast,
+    EmptyHanded,
+}
+remote_enum!(FishingAction, FishingResult);
+
+remote_struct! {
+    pub struct UValeriaWaterBodyComponent [size = 0x01A0] {
+        0x00D0 => pub fish_minigame_water_body_component: SoftPtr<UFishMinigameWaterBodyConfig>
+    }
+}
+
+remote_struct! {
+    pub struct UFishMinigameWaterBodyConfig [size = 0x0250] {}
+}
+
+uobject!(UFishingComponent, UValeriaWaterBodyComponent);
+
+remote_struct! {
+    pub struct AValEnvironmentManager [size = 0x0FC0] {
+        0x0458 => pub current_time: f32,
+        0x0464 => pub current_time_of_day_state: TimePeriod,
     }
 }

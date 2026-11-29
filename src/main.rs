@@ -1,11 +1,14 @@
 use std::{thread, time::Duration};
 
-use crate::fishing::{BaitType, FishingAction};
+use crate::engine::resolve_pawn;
 use crate::logger::Logger;
+use crate::palia::AValeriaCharacter;
+use crate::player::PlayerModule;
 use crate::proc::try_attach;
 use crate::prof::Prof;
 use crate::remote::Ctx;
 use crate::state::{State, StateCache};
+use crate::world::WorldModule;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
@@ -67,34 +70,37 @@ fn run(ctx: &Ctx) {
     let mut cache = StateCache::default();
     let logger = Logger::open("Z:/Users/samjo/repos/palia-tools/fish.db").expect("open db");
     let mut prof = Prof::default();
-    let mut logged_storage = false;
+
+    let mut player = PlayerModule::default();
+    let mut world = WorldModule::default();
+    let log_tick_durations = false;
 
     while !quitting() && ctx.p.is_alive() {
-        let start = chrono::Local::now().timestamp_millis();
-        if let Some(state) = State::read(ctx, &mut cache, &mut prof) {
-            // prof.tick();
-            if !logged_storage {
-                state.player.log_top_storage(10);
-                logged_storage = true;
+        let start = chrono::Local::now().timestamp_micros();
+        if let Some(ch) = prof.timed("resolve ch", || {
+            resolve_pawn(ctx.p, ctx.base).and_then(|pawn| ctx.read::<AValeriaCharacter>(pawn))
+        }) {
+            if let Some(state) = State::read(ctx, &ch, &mut player, &mut cache, &mut prof) {
+                let _ = prof.timed("log", || {
+                    state.fishing.log_catches(
+                        ctx,
+                        &ch,
+                        &mut player,
+                        &mut world,
+                        &last.fishing,
+                        &mut cache.fishing,
+                        &logger,
+                    )
+                });
+                // state.fishing.log_diff(&last.fishing);
+                last = state;
             }
-            if state.fishing.action != Some(FishingAction::Inactive) {
-                if state.player.glow_worm_count < last.player.glow_worm_count {
-                    cache.fishing.bait_consumed = Some(BaitType::GlowWorm);
-                } else if state.player.worm_count < last.player.worm_count {
-                    cache.fishing.bait_consumed = Some(BaitType::Worm);
-                }
-            }
-            state.fishing.log_catches(
-                &last.fishing,
-                &mut cache.fishing,
-                &state.world.current_time,
-                &state.world.current_time_period,
-                &logger,
-            );
-            last = state;
         }
-        let duration = chrono::Local::now().timestamp_millis() - start;
-        // println!("{duration}ms");
+        let duration = (chrono::Local::now().timestamp_micros() - start) as f64 / 1000f64;
+        if log_tick_durations {
+            println!("{duration}ms");
+        }
+        // prof.tick();
         sleep_unless_quit(Duration::from_millis(100)); // sleeps on failed reads too
     }
 }
