@@ -1,13 +1,13 @@
 use crate::{
-    logger::{CatchEvent, Logger},
+    logger::{CatchEvent, ExtraLootEvent, Logger},
     palia::{AValeriaCharacter, FishingAction, FishingResult},
-    player::PlayerModule,
+    player::{Inventory, PlayerModule},
     remote::Ctx,
     world::WorldModule,
 };
 
 const ITEM_WORM: &str = "Bug_Worm";
-const ITEM_GLOW_WORM: &str = "Bug_GlowWorm";
+const ITEM_GLOW_WORM: &str = "Bug_Glow_Worm";
 
 #[derive(Debug, PartialEq, Clone, PartialOrd, Default)]
 pub struct FishingState {
@@ -22,6 +22,7 @@ pub struct FishingState {
 pub struct FishingCache {
     pub water_body_config_asset: Option<String>,
     pub bait_counts: Option<(i32, i32)>,
+    pub inventory_snapshot: Option<Inventory>,
 }
 
 #[derive(Debug)]
@@ -55,8 +56,8 @@ impl FishingState {
             cache.water_body_config_asset = Some(asset);
         }
 
-        if vs.state == FishingAction::Waiting && cache.bait_counts.is_none() {
-            cache.bait_counts = Some(bait_counts(ctx, ch, player));
+        if vs.state == FishingAction::Waiting && cache.inventory_snapshot.is_none() {
+            cache.inventory_snapshot = player.inventory(ctx, ch, true);
         }
 
         Some(Self {
@@ -91,24 +92,37 @@ impl FishingState {
         if self.result == last.result {
             return;
         }
-        let is_starred = last
-            .fish_variants
-            .iter()
-            .any(|v| v == "Variant.StarQuality");
-        let bait_counts = bait_counts(ctx, ch, player);
-        let bait_consumed = cache.bait_counts.and_then(|cached| {
-            if cached.0 > bait_counts.0 {
-                Some(BaitType::Worm)
-            } else if cached.1 > bait_counts.1 {
-                Some(BaitType::GlowWorm)
-            } else {
-                None
-            }
-        });
-        let (game_time, time_period) = world.current_time(ctx).unzip();
 
         match self.result {
             Some(FishingResult::Success) | Some(FishingResult::Failure) => {
+                let is_starred = last
+                    .fish_variants
+                    .iter()
+                    .any(|v| v == "Variant.StarQuality");
+                let inv_diff = player
+                    .inventory(ctx, ch, true)
+                    .zip(cache.inventory_snapshot.clone())
+                    .map(|(now, prev)| now.subtract(&prev));
+                let bait_consumed = inv_diff.as_ref().and_then(|inv_diff| {
+                    if inv_diff.unstarred_count_of(ITEM_WORM) < 0 {
+                        Some(BaitType::Worm)
+                    } else if inv_diff.unstarred_count_of(ITEM_GLOW_WORM) < 0 {
+                        Some(BaitType::GlowWorm)
+                    } else {
+                        None
+                    }
+                });
+                let extra_loot: Vec<(&String, bool, &i32)> = inv_diff
+                    .as_ref()
+                    .map(|inv| {
+                        inv.entries()
+                            .map(|(n, (u, s))| vec![(n, false, u), (n, true, s)])
+                            .flatten()
+                            .filter(|(n, _, c)| !n.starts_with("Fish_") && c.is_positive())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let (game_time, time_period) = world.current_time(ctx).unzip();
                 let ev = CatchEvent {
                     timestamp_ms: CatchEvent::now_ms(),
                     outcome: format!("{:?}", self.result.unwrap()),
@@ -120,28 +134,28 @@ impl FishingState {
                     time_period: time_period.as_ref().map(|p| format!("{p:?}")),
                 };
                 println!("{}", ev.describe());
-                if let Err(e) = logger.log_catch(&ev) {
-                    eprintln!("log failed: {e}");
+                let catch_id = match logger.log_catch(&ev) {
+                    Ok(id) => id,
+                    Err(e) => {
+                        eprintln!("log failed: {e}");
+                        return;
+                    }
+                };
+                for (item_name, is_starred, quantity) in extra_loot {
+                    let ev = ExtraLootEvent {
+                        catch_id,
+                        item_name: item_name.to_string(),
+                        is_starred,
+                        quantity: *quantity,
+                    };
+                    println!(" - {}", ev.describe());
+                    if let Err(e) = logger.log_extra_loot(&ev) {
+                        eprintln!("log failed: {e}");
+                    }
                 }
-                cache.bait_counts = None;
             }
             _ => {}
         }
+        cache.inventory_snapshot = None;
     }
-}
-
-fn bait_counts(ctx: &Ctx, ch: &AValeriaCharacter, player: &mut PlayerModule) -> (i32, i32) {
-    player.request_refresh_inventory();
-    let inv = player.inventory(ctx, ch);
-    let worms = inv
-        .as_ref()
-        .and_then(|inv| inv.get(ITEM_WORM))
-        .map(|pair| pair.0)
-        .unwrap_or_default();
-    let glow_worms = inv
-        .as_ref()
-        .and_then(|inv| inv.get(ITEM_GLOW_WORM))
-        .map(|pair| pair.0)
-        .unwrap_or_default();
-    (worms, glow_worms)
 }

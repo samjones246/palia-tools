@@ -33,7 +33,7 @@ impl CatchEvent {
     pub fn describe(&self) -> String {
         let (h, m) = game_clock(self.game_time.unwrap_or_default());
         format!(
-            "[{}][{:02}:{:02}/{}] {}: {} {} from {}, bait: {}",
+            "[{}][{:02}:{:02}/{}] {}: {}{}from {}, bait: {}",
             chrono::Utc
                 .timestamp_millis_opt(self.timestamp_ms)
                 .map(|dt| dt.format("%Y-%m-%d %H:%M:%S"))
@@ -44,12 +44,31 @@ impl CatchEvent {
             self.outcome,
             self.fish_asset.clone().unwrap_or("Unknown".to_string()),
             if self.is_starred.unwrap_or_default() {
-                "*"
+                " * "
             } else {
-                ""
+                " "
             },
             self.water_body.clone().unwrap_or("Unknown".to_string()),
             self.bait.clone().unwrap_or("None".to_string())
+        )
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ExtraLootEvent {
+    pub catch_id: i64,
+    pub item_name: String,
+    pub is_starred: bool,
+    pub quantity: i32,
+}
+
+impl ExtraLootEvent {
+    pub fn describe(&self) -> String {
+        format!(
+            "extra loot: {}x {}{}",
+            self.quantity,
+            self.item_name,
+            if self.is_starred { " *" } else { "" },
         )
     }
 }
@@ -101,6 +120,22 @@ impl Logger {
         ])?;
         Ok(self.conn.last_insert_rowid())
     }
+
+    pub fn log_extra_loot(&self, ev: &ExtraLootEvent) -> Result<i64> {
+        let mut stmt = self.conn.prepare_cached(
+            "INSERT INTO extra_loot (
+                session_id, catch_id, item_name, is_starred, quantity
+            ) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?;
+        stmt.execute(params![
+            self.session_id,
+            ev.catch_id,
+            ev.item_name,
+            ev.is_starred,
+            ev.quantity,
+        ])?;
+        Ok(self.conn.last_insert_rowid())
+    }
 }
 
 /// Schema versioning via PRAGMA user_version. Add `if v < 2 { ... }` blocks for later changes.
@@ -120,8 +155,8 @@ fn migrate(conn: &Connection) -> Result<()> {
                  outcome      TEXT    NOT NULL,
                  fish_asset   TEXT,
                  is_starred   INTEGER CHECK (is_starred IN (0, 1)),
-                 bait   TEXT,
-                 water_body    TEXT,
+                 bait         TEXT,
+                 water_body   TEXT,
                  game_time    REAL,
                  time_period  TEXT
              );
@@ -130,6 +165,23 @@ fn migrate(conn: &Connection) -> Result<()> {
              CREATE INDEX catches_outcome ON catches(outcome);
              PRAGMA user_version = 1;
              COMMIT;",
+        )?;
+    }
+    if v < 2 {
+        conn.execute_batch(
+            "BEGIN;
+            CREATE TABLE extra_loot (
+                id         INTEGER PRIMARY KEY,
+                session_id INTEGER NOT NULL REFERENCES sessions(id),
+                catch_id   INTEGER NOT NULL REFERENCES catches(id),
+                item_name  TEXT    NOT NULL,
+                is_starred INTEGER CHECK (is_starred IN (0, 1)),
+                quantity   INTEGER NOT NULL
+            );
+            CREATE INDEX extra_loot_item ON extra_loot(item_name);
+            PRAGMA user_version = 2;
+            COMMIT;
+            ",
         )?;
     }
     Ok(())

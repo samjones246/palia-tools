@@ -6,14 +6,14 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub struct PlayerModule {
-    storage_cache: Option<HashMap<String, (i32, i32)>>,
-    inventory_cache: Option<HashMap<String, (i32, i32)>>,
+    storage_cache: Option<Inventory>,
+    inventory_cache: Option<Inventory>,
     item_cache: ItemCache,
 }
 
 #[derive(Default)]
 pub struct ItemCache {
-    sell_row: HashMap<FName, String>,
+    asset_name: HashMap<FName, String>,
     missed: HashSet<FName>,
 }
 
@@ -22,23 +22,20 @@ impl PlayerModule {
         &mut self,
         ctx: &Ctx,
         ch: &AValeriaCharacter,
-    ) -> Option<HashMap<String, (i32, i32)>> {
-        if let Some(inv) = self.inventory_cache.as_ref() {
+        refresh: bool,
+    ) -> Option<Inventory> {
+        if !refresh && let Some(inv) = self.inventory_cache.as_ref() {
             return Some(inv.clone());
         }
-        let inv = read_bags(ctx, ch, &mut self.item_cache)?;
+        let inv = Inventory(read_bags(ctx, ch, &mut self.item_cache)?);
         self.inventory_cache = Some(inv.clone());
         Some(inv)
     }
-    pub fn storage(
-        &mut self,
-        ctx: &Ctx,
-        ch: &AValeriaCharacter,
-    ) -> Option<HashMap<String, (i32, i32)>> {
+    pub fn storage(&mut self, ctx: &Ctx, ch: &AValeriaCharacter) -> Option<Inventory> {
         if let Some(inv) = self.storage_cache.as_ref() {
             return Some(inv.clone());
         }
-        let storage = read_storage(ctx, ch, &mut self.item_cache)?;
+        let storage = Inventory(read_storage(ctx, ch, &mut self.item_cache)?);
         self.storage_cache = Some(storage.clone());
         Some(storage)
     }
@@ -113,8 +110,8 @@ fn item_name(
     if key.is_none() {
         return None;
     }
-    if let Some(row) = cache.sell_row.get(&key) {
-        return Some(row.clone());
+    if let Some(name) = cache.asset_name.get(&key) {
+        return Some(name.clone());
     }
 
     let Some(_) = item_type.object_addr(ctx) else {
@@ -126,9 +123,50 @@ fn item_name(
         }
         return None;
     };
-    let row = item_type
-        .get(ctx)
-        .and_then(|it| it.sell_value_config.row_name.resolve(ctx))?;
-    cache.sell_row.insert(key, row.clone());
-    Some(row)
+    let name = item_type.asset_name(ctx)?.replace("DA_ItemType_", "");
+    cache.asset_name.insert(key, name.clone());
+    Some(name)
+}
+
+#[derive(Clone)]
+pub struct Inventory(HashMap<String, (i32, i32)>);
+
+impl Inventory {
+    pub fn log(&self) {
+        for (name, (unstarred, starred)) in &self.0 {
+            match (unstarred, starred) {
+                (0, 0) => continue,
+                (u, 0) => println!("{name}: {u}"),
+                (0, s) => println!("{name}*: {s}"),
+                (u, s) => println!("{name}: {u},{s}"),
+            }
+        }
+    }
+    pub fn counts_of(&self, name: &str) -> (i32, i32) {
+        *self.0.get(name).unwrap_or(&(0, 0))
+    }
+    pub fn total_count_of(&self, name: &str) -> i32 {
+        let (u, s) = self.counts_of(name);
+        u + s
+    }
+    pub fn unstarred_count_of(&self, name: &str) -> i32 {
+        self.counts_of(name).0
+    }
+    pub fn starred_count_of(&self, name: &str) -> i32 {
+        self.counts_of(name).1
+    }
+    pub fn subtract(&self, other: &Self) -> Self {
+        let mut out = HashMap::new();
+        let keys = self.0.keys().chain(other.0.keys());
+        for name in keys {
+            let (s_u, s_s) = self.counts_of(name);
+            let (o_u, o_s) = other.counts_of(name);
+            out.insert(name.to_string(), (s_u - o_u, s_s - o_s));
+        }
+
+        Inventory(out)
+    }
+    pub fn entries(&self) -> impl Iterator<Item = (&String, &(i32, i32))> {
+        self.0.iter()
+    }
 }
