@@ -46,7 +46,7 @@ pub mod world;
 
 const PROCESS_NAME: &str = "PaliaClientSteam-Win64-Shipping.exe";
 const ENV_DB_PATH: &str = "DB_PATH";
-const DEFAULT_DB_PATH: &str = ".";
+const DEFAULT_DB_PATH: &str = "./palia-tools.db";
 static QUIT: AtomicBool = AtomicBool::new(false);
 
 fn quitting() -> bool {
