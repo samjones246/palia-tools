@@ -92,11 +92,20 @@ impl Logger {
             params![CatchEvent::now_ms()],
         )?;
         let session_id = conn.last_insert_rowid();
-        Ok(Self { conn, session_id })
+        let logger = Self { conn, session_id };
+        if let Ok(n) = logger.catches_count() {
+            println!("{n} catches tracked")
+        }
+        Ok(logger)
     }
 
     pub fn session_id(&self) -> i64 {
         self.session_id
+    }
+
+    pub fn catches_count(&self) -> Result<i32> {
+        let mut stmt = self.conn.prepare_cached("SELECT COUNT(*) FROM CATCHES;")?;
+        stmt.query_one(params![], |r| r.get(0))
     }
 
     /// Inserts one catch event; returns its row id.

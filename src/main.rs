@@ -45,6 +45,8 @@ pub mod state;
 pub mod world;
 
 const PROCESS_NAME: &str = "PaliaClientSteam-Win64-Shipping.exe";
+const ENV_DB_PATH: &str = "DB_PATH";
+const DEFAULT_DB_PATH: &str = ".";
 static QUIT: AtomicBool = AtomicBool::new(false);
 
 fn quitting() -> bool {
@@ -66,9 +68,10 @@ fn sleep_unless_quit(dur: Duration) -> bool {
 }
 
 fn run(ctx: &Ctx) {
+    let logger_path = std::env::var(ENV_DB_PATH).unwrap_or(DEFAULT_DB_PATH.to_string());
     let mut last = State::default();
     let mut cache = StateCache::default();
-    let logger = Logger::open("Z:/Users/samjo/repos/palia-tools/fish.db").expect("open db");
+    let logger = Logger::open(logger_path).expect("open db");
     let mut prof = Prof::default();
 
     let mut player = PlayerModule::default();
