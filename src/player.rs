@@ -169,4 +169,7 @@ impl Inventory {
     pub fn entries(&self) -> impl Iterator<Item = (&String, &(i32, i32))> {
         self.0.iter()
     }
+    pub fn filter(&self, pat: &String) -> impl Iterator<Item = (&String, &(i32, i32))> {
+        self.0.iter().filter(|(n, __)| n.contains(&pat.clone()))
+    }
 }
