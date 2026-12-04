@@ -1,6 +1,6 @@
 # palia-tools
 
-A collection of tools for Palia, a game by Singularity 6.
+A collection of tools for [Palia](https://www.palia.com/), a game by Singularity 6.
 Very early development, largely just for my personal use.
 
 ## Features
