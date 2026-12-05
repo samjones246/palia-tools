@@ -1,7 +1,9 @@
+use palia::Inventory;
+
 use crate::{
     logger::{CatchEvent, ExtraLootEvent, Logger},
     palia::{AValeriaCharacter, FishingAction, FishingResult},
-    player::{Inventory, PlayerModule},
+    player::PlayerModule,
     remote::Ctx,
     world::WorldModule,
 };

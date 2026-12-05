@@ -1,83 +1,54 @@
-use color_eyre::eyre::Context;
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
-use ratatui::{
-    DefaultTerminal, Frame,
-    buffer::Buffer,
-    layout::Rect,
-    style::Stylize,
-    symbols::border,
-    text::{Line, Text},
-    widgets::{Block, Paragraph, Widget},
-};
+use crate::ui::ui;
+use color_eyre::eyre::Ok;
+use crossterm::event::{self, Event, KeyCode};
+use ratatui::{Terminal, backend::Backend};
 
-#[derive(Debug, Default)]
-pub struct App {
-    time: f32,
-    exit: bool,
-}
+use crate::app::{App, SubMenu};
 
-impl App {
-    /// runs the application's main loop until the user quits
-    pub fn run(&mut self, terminal: &mut DefaultTerminal) -> color_eyre::Result<()> {
-        while !self.exit {
-            terminal.draw(|frame| self.draw(frame))?;
-            self.handle_events().wrap_err("handle events failed")?;
-        }
-        Ok(())
-    }
-
-    fn draw(&self, frame: &mut Frame) {
-        frame.render_widget(self, frame.area());
-    }
-
-    fn handle_events(&mut self) -> color_eyre::Result<()> {
-        match event::read()? {
-            // it's important to check that the event is a key press event as
-            // crossterm also emits key release and repeat events on Windows.
-            Event::Key(key_event) if key_event.kind == KeyEventKind::Press => {
-                self.handle_key_event(key_event)
-            }
-            _ => {}
-        };
-        Ok(())
-    }
-
-    fn handle_key_event(&mut self, key_event: KeyEvent) {
-        match key_event.code {
-            KeyCode::Char('q') => self.exit(),
-            _ => {}
-        }
-    }
-
-    fn exit(&mut self) {
-        self.exit = true;
-    }
-}
-
-impl Widget for &App {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        let title = Line::from(" Palia Tools ".bold());
-        let (h, m) = palia::game_clock(self.time);
-        let time = Line::from(format!(" {:02}:{:02} ", h, m));
-        let instructions = Line::from(vec![
-            " Navigate ".into(),
-            "<Up>/<Down>".blue().bold(),
-            " Select ".into(),
-            "<Enter>".blue().bold(),
-            " Quit ".into(),
-            "<Q> ".blue().bold(),
-        ]);
-        let block = Block::bordered()
-            .title(title.left_aligned())
-            .title(time.right_aligned())
-            .title_bottom(instructions.centered())
-            .border_set(border::THICK);
-
-        block.render(area, buf);
-    }
-}
+pub mod app;
+pub mod ui;
 
 fn main() -> color_eyre::Result<()> {
     color_eyre::install()?;
-    ratatui::run(|terminal| App::default().run(terminal))
+    let mut app = App::new();
+    ratatui::run(|terminal| run_app(terminal, &mut app))
+}
+
+fn run_app<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> color_eyre::Result<()>
+where
+    color_eyre::Report: From<B::Error>,
+{
+    loop {
+        terminal.draw(|f| ui(f, app))?;
+        match event::read()? {
+            Event::Key(e) if e.is_press() => match &mut app.sub_menu {
+                None => match e.code {
+                    KeyCode::Up => app.cursor_up(),
+                    KeyCode::Down => app.cursor_down(),
+                    KeyCode::Enter => app.navigate_to_selection(),
+                    KeyCode::Char('q') => return Ok(()),
+                    _ => {}
+                },
+                Some(SubMenu::Fishing(_)) => match e.code {
+                    KeyCode::Esc => app.navigate_up(),
+                    _ => {}
+                },
+                Some(SubMenu::Storage(state)) => match e.code {
+                    KeyCode::Backspace => {
+                        state.search_string.pop();
+                    }
+                    KeyCode::Char(c) => state.search_string.push(c),
+                    KeyCode::Esc => {
+                        if state.search_string.is_empty() {
+                            app.navigate_up();
+                        } else {
+                            state.search_string = String::new();
+                        }
+                    }
+                    _ => {}
+                },
+            },
+            _ => {}
+        }
+    }
 }

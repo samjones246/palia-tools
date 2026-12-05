@@ -1,10 +1,9 @@
 use chrono::TimeZone;
+use palia::game_clock;
 use rusqlite::{Connection, Result, params};
 use std::fmt::Debug;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
-
-use crate::palia::game_clock;
 
 /// One finished cast. Plain strings keep this module independent of the
 /// reader's enums; convert at the call site.

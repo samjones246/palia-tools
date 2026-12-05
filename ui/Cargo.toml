@@ -8,3 +8,4 @@ palia = { path = "../palia" }
 color-eyre = "0.6.5"
 crossterm = "0.29.0"
 ratatui = "0.30.2"
+enum-iterator = "2.3.0"

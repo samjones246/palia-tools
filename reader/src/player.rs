@@ -1,3 +1,5 @@
+use palia::Inventory;
+
 use crate::{
     palia::{AValeriaCharacter, FValeriaItem, UItemTypeDefinitionAsset},
     remote::{Ctx, FName, SoftPtr},
@@ -27,7 +29,7 @@ impl PlayerModule {
         if !refresh && let Some(inv) = self.inventory_cache.as_ref() {
             return Some(inv.clone());
         }
-        let inv = Inventory(read_bags(ctx, ch, &mut self.item_cache)?);
+        let inv = Inventory::from(read_bags(ctx, ch, &mut self.item_cache)?);
         self.inventory_cache = Some(inv.clone());
         Some(inv)
     }
@@ -35,7 +37,7 @@ impl PlayerModule {
         if let Some(inv) = self.storage_cache.as_ref() {
             return Some(inv.clone());
         }
-        let storage = Inventory(read_storage(ctx, ch, &mut self.item_cache)?);
+        let storage = Inventory::from(read_storage(ctx, ch, &mut self.item_cache)?);
         self.storage_cache = Some(storage.clone());
         Some(storage)
     }
@@ -126,50 +128,4 @@ fn item_name(
     let name = item_type.asset_name(ctx)?.replace("DA_ItemType_", "");
     cache.asset_name.insert(key, name.clone());
     Some(name)
-}
-
-#[derive(Clone)]
-pub struct Inventory(HashMap<String, (i32, i32)>);
-
-impl Inventory {
-    pub fn log(&self) {
-        for (name, (unstarred, starred)) in &self.0 {
-            match (unstarred, starred) {
-                (0, 0) => continue,
-                (u, 0) => println!("{name}: {u}"),
-                (0, s) => println!("{name}*: {s}"),
-                (u, s) => println!("{name}: {u},{s}"),
-            }
-        }
-    }
-    pub fn counts_of(&self, name: &str) -> (i32, i32) {
-        *self.0.get(name).unwrap_or(&(0, 0))
-    }
-    pub fn total_count_of(&self, name: &str) -> i32 {
-        let (u, s) = self.counts_of(name);
-        u + s
-    }
-    pub fn unstarred_count_of(&self, name: &str) -> i32 {
-        self.counts_of(name).0
-    }
-    pub fn starred_count_of(&self, name: &str) -> i32 {
-        self.counts_of(name).1
-    }
-    pub fn subtract(&self, other: &Self) -> Self {
-        let mut out = HashMap::new();
-        let keys = self.0.keys().chain(other.0.keys());
-        for name in keys {
-            let (s_u, s_s) = self.counts_of(name);
-            let (o_u, o_s) = other.counts_of(name);
-            out.insert(name.to_string(), (s_u - o_u, s_s - o_s));
-        }
-
-        Inventory(out)
-    }
-    pub fn entries(&self) -> impl Iterator<Item = (&String, &(i32, i32))> {
-        self.0.iter()
-    }
-    pub fn filter(&self, pat: &String) -> impl Iterator<Item = (&String, &(i32, i32))> {
-        self.0.iter().filter(|(n, __)| n.contains(&pat.clone()))
-    }
 }
