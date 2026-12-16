@@ -37,7 +37,6 @@ pub mod engine;
 pub mod events;
 pub mod fishing;
 pub mod logger;
-pub mod offsets;
 pub mod palia;
 pub mod player;
 pub mod proc;
