@@ -1,6 +1,8 @@
 use palia::Inventory;
+use palia::event::{Catch as WireCatch, ExtraLoot as WireExtraLoot};
 
 use crate::{
+    events::EventSender,
     logger::{CatchEvent, ExtraLootEvent, Logger},
     palia::{AValeriaCharacter, FishingAction, FishingResult},
     player::PlayerModule,
@@ -90,6 +92,7 @@ impl FishingState {
         last: &Self,
         cache: &mut FishingCache,
         logger: &Logger,
+        events: &EventSender,
     ) {
         if self.result == last.result {
             return;
@@ -124,6 +127,14 @@ impl FishingState {
                             .collect()
                     })
                     .unwrap_or_default();
+                let wire_extra_loot: Vec<WireExtraLoot> = extra_loot
+                    .iter()
+                    .map(|(item_name, loot_starred, quantity)| WireExtraLoot {
+                        item_name: item_name.to_string(),
+                        is_starred: *loot_starred,
+                        quantity: **quantity,
+                    })
+                    .collect();
                 let (game_time, time_period) = world.current_time(ctx).unzip();
                 let ev = CatchEvent {
                     timestamp_ms: CatchEvent::now_ms(),
@@ -155,6 +166,17 @@ impl FishingState {
                         eprintln!("log failed: {e}");
                     }
                 }
+                events.send_catch(WireCatch {
+                    real_time_ms: ev.timestamp_ms,
+                    game_time: palia::game_clock(ev.game_time.unwrap_or_default()),
+                    time_period: ev.time_period,
+                    fish_name: ev.fish_asset,
+                    is_starred,
+                    water_body_name: ev.water_body,
+                    bait: ev.bait,
+                    is_success: matches!(self.result, Some(FishingResult::Success)),
+                    extra_loot: wire_extra_loot,
+                });
             }
             _ => {}
         }

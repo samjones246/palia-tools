@@ -102,20 +102,6 @@ fn escape_final(prefix: char, final_char: char) -> Option<KeyCode> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn split_arrow_sequence_is_coalesced() {
-        assert_eq!(escape_final('[', 'A'), Some(KeyCode::Up));
-        assert_eq!(escape_final('O', 'B'), Some(KeyCode::Down));
-        assert_eq!(escape_final('[', 'C'), Some(KeyCode::Right));
-        assert_eq!(escape_final('O', 'D'), Some(KeyCode::Left));
-        assert_eq!(escape_final('[', 'Z'), None);
-    }
-}
-
 fn run_app<B: Backend>(
     terminal: &mut Terminal<B>,
     app: &mut App,
@@ -143,7 +129,9 @@ where
                     KeyCode::Char('q') => return Ok(()),
                     _ => {}
                 },
-                Some(SubMenu::Fishing(_)) => match e.code {
+                Some(SubMenu::Fishing(state)) => match e.code {
+                    KeyCode::Up => state.cursor_up(),
+                    KeyCode::Down => state.cursor_down(),
                     KeyCode::Esc => app.navigate_up(),
                     _ => {}
                 },
@@ -171,5 +159,19 @@ where
             },
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_arrow_sequence_is_coalesced() {
+        assert_eq!(escape_final('[', 'A'), Some(KeyCode::Up));
+        assert_eq!(escape_final('O', 'B'), Some(KeyCode::Down));
+        assert_eq!(escape_final('[', 'C'), Some(KeyCode::Right));
+        assert_eq!(escape_final('O', 'D'), Some(KeyCode::Left));
+        assert_eq!(escape_final('[', 'Z'), None);
     }
 }

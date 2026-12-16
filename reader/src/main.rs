@@ -96,6 +96,7 @@ fn run(ctx: &Ctx, events: &EventSender) {
                         &last.fishing,
                         &mut cache.fishing,
                         &logger,
+                        events,
                     )
                 });
                 // state.fishing.log_diff(&last.fishing);

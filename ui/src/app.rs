@@ -1,6 +1,6 @@
 use enum_iterator::Sequence;
 use palia::Inventory;
-use palia::event::{PaliaEvent, Storage as StorageEvent};
+use palia::event::{Catch, Fishing as FishingEvent, PaliaEvent, Storage as StorageEvent};
 
 use crate::app::MainMenuOption::{Fishing, Storage};
 
@@ -31,8 +31,77 @@ impl MainMenuOption {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct FishingState {}
+#[derive(Debug, Default, Clone)]
+pub struct FishingState {
+    pub events: Vec<Catch>,
+    pub selected_index: usize,
+    pub offset: usize,
+}
+
+impl FishingState {
+    pub fn push_event(&mut self, catch: Catch) {
+        let anchored_to_top = self.selected_index == 0;
+        let height = 1 + catch.extra_loot.len();
+        self.events.insert(0, catch);
+        if anchored_to_top {
+            self.selected_index = 0;
+            self.offset = 0;
+        } else {
+            self.selected_index += 1;
+            self.offset += height;
+        }
+    }
+
+    pub fn cursor_up(&mut self) {
+        self.selected_index = self.selected_index.saturating_sub(1);
+    }
+
+    pub fn cursor_down(&mut self) {
+        let len = self.events.len();
+        self.selected_index = self
+            .selected_index
+            .saturating_add(1)
+            .min(len.saturating_sub(1));
+    }
+
+    pub fn clamp_selection(&mut self) {
+        let len = self.events.len();
+        self.selected_index = match len {
+            0 => 0,
+            _ => self.selected_index.min(len - 1),
+        };
+    }
+
+    /// Clamps the row offset and scrolls just enough to keep the selected
+    /// catch (including any extra-loot lines) fully visible.
+    pub fn normalize_offset(&mut self, visible_rows: usize) -> usize {
+        self.clamp_selection();
+        if self.events.is_empty() || visible_rows == 0 {
+            self.offset = 0;
+            return 0;
+        }
+
+        let mut total_rows = 0;
+        let mut selected_start = 0;
+        let mut selected_end = 0;
+        for (index, catch) in self.events.iter().enumerate() {
+            let height = 1 + catch.extra_loot.len();
+            if index == self.selected_index {
+                selected_start = total_rows;
+                selected_end = total_rows + height;
+            }
+            total_rows += height;
+        }
+
+        if selected_start < self.offset {
+            self.offset = selected_start;
+        } else if selected_end > self.offset + visible_rows {
+            self.offset = selected_end - visible_rows;
+        }
+        self.offset = self.offset.min(total_rows.saturating_sub(visible_rows));
+        self.offset
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct StorageState {
@@ -130,6 +199,7 @@ pub struct App {
     pub sub_menu: Option<SubMenu>,
     pub selected_menu_index: usize,
     pub storage: Option<Inventory>,
+    pub fishing_log: Vec<Catch>,
 }
 
 impl App {
@@ -145,7 +215,12 @@ impl App {
                 }
                 self.storage = Some(inv);
             }
-            PaliaEvent::Fishing(_) => {}
+            PaliaEvent::Fishing(FishingEvent::Catch(catch)) => {
+                self.fishing_log.insert(0, catch.clone());
+                if let Some(SubMenu::Fishing(state)) = &mut self.sub_menu {
+                    state.push_event(catch);
+                }
+            }
         }
     }
     pub fn navigate_to_selection(&mut self) {
@@ -175,7 +250,10 @@ impl App {
     }
     pub fn selected_screen(&self) -> SubMenu {
         match self.selected_option() {
-            Fishing => SubMenu::Fishing(FishingState::default()),
+            Fishing => SubMenu::Fishing(FishingState {
+                events: self.fishing_log.clone(),
+                ..FishingState::default()
+            }),
             Storage => SubMenu::Storage(StorageState {
                 inventory: self.storage.clone(),
                 ..StorageState::default()
@@ -371,5 +449,95 @@ mod tests {
 
         state.selected_index = 0;
         assert_eq!(state.normalize_offset(100, 10), 0);
+    }
+
+    fn test_catch(name: &str) -> Catch {
+        Catch {
+            real_time_ms: 0,
+            game_time: (0, 0),
+            time_period: None,
+            fish_name: Some(name.to_string()),
+            is_starred: false,
+            water_body_name: None,
+            bait: None,
+            is_success: true,
+            extra_loot: vec![],
+        }
+    }
+
+    #[test]
+    fn fishing_log_anchors_at_top_when_top_selected() {
+        let mut state = FishingState::default();
+        state.push_event(test_catch("First"));
+        state.push_event(test_catch("Second"));
+
+        assert_eq!(state.events[0].fish_name.as_deref(), Some("Second"));
+        assert_eq!(state.selected_index, 0);
+        assert_eq!(state.offset, 0);
+    }
+
+    #[test]
+    fn fishing_log_preserves_selected_catch_when_scrolled() {
+        let mut state = FishingState::default();
+        for name in ["Oldest", "Middle", "Newest"] {
+            state.push_event(test_catch(name));
+        }
+        state.selected_index = 2;
+        state.offset = 2;
+
+        let mut newest = test_catch("Incoming");
+        newest.extra_loot.push(palia::event::ExtraLoot {
+            item_name: "Coin".to_string(),
+            is_starred: false,
+            quantity: 2,
+        });
+        state.push_event(newest);
+
+        assert_eq!(state.selected_index, 3);
+        assert_eq!(state.offset, 4);
+        assert_eq!(state.events[3].fish_name.as_deref(), Some("Oldest"));
+    }
+
+    #[test]
+    fn fishing_render_groups_extra_loot_under_catch() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        fn screen_text(terminal: &Terminal<TestBackend>) -> String {
+            let buffer = terminal.backend().buffer();
+            (0..buffer.area.height)
+                .map(|y| {
+                    (0..buffer.area.width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+
+        let mut newest = test_catch("FishNew");
+        newest.extra_loot.push(palia::event::ExtraLoot {
+            item_name: "Coin".to_string(),
+            is_starred: false,
+            quantity: 2,
+        });
+        let mut app = App {
+            sub_menu: Some(SubMenu::Fishing(FishingState {
+                events: vec![newest, test_catch("FishOld")],
+                ..FishingState::default()
+            })),
+            ..App::default()
+        };
+
+        let mut terminal = Terminal::new(TestBackend::new(120, 20)).unwrap();
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+        let screen = screen_text(&terminal);
+
+        let new_pos = screen.find("FishNew").expect("new catch missing");
+        let loot_pos = screen
+            .find("extra loot: 2x Coin")
+            .expect("extra loot missing");
+        let old_pos = screen.find("FishOld").expect("old catch missing");
+        assert!(new_pos < loot_pos && loot_pos < old_pos, "{screen}");
+        assert!(screen.contains("1-2 of 2"), "{screen}");
     }
 }

@@ -7,7 +7,7 @@ use ratatui::{
     symbols::border,
     text::Line,
     widgets::{
-        Block, List, ListState, Padding, Paragraph, Scrollbar, ScrollbarOrientation,
+        Block, List, ListItem, ListState, Padding, Paragraph, Scrollbar, ScrollbarOrientation,
         ScrollbarState, StatefulWidget, Widget,
     },
 };
@@ -59,7 +59,59 @@ fn main_menu(area: Rect, buf: &mut Buffer, app: &mut App) {
     StatefulWidget::render(list, area, buf, &mut state);
 }
 
-fn fishing(area: Rect, buf: &mut Buffer, state: &mut FishingState) {}
+fn fishing(area: Rect, buf: &mut Buffer, state: &mut FishingState) {
+    let mut block = Block::bordered().title(Line::from(" Fishing Log ").bold().left_aligned());
+    let list_area = block.inner(area);
+
+    state.clamp_selection();
+    if state.events.is_empty() {
+        Paragraph::new(" No fishing events yet. ".italic().gray())
+            .block(block)
+            .render(area, buf);
+        return;
+    }
+
+    let visible_rows = list_area.height as usize;
+    let offset = state.normalize_offset(visible_rows);
+    let mut rows: Vec<(usize, String)> = Vec::new();
+    for (catch_index, catch) in state.events.iter().enumerate() {
+        for line in catch.log_lines() {
+            rows.push((catch_index, line));
+        }
+    }
+    let total_rows = rows.len();
+
+    let (first_catch, last_catch) = if total_rows == 0 || visible_rows == 0 {
+        (0, 0)
+    } else {
+        let first_row = offset.min(total_rows - 1);
+        let last_row = (offset + visible_rows).min(total_rows) - 1;
+        (rows[first_row].0 + 1, rows[last_row].0 + 1)
+    };
+    let progress = format!(" {first_catch}-{last_catch} of {} ", state.events.len());
+    block = block.title_bottom(Line::from(progress).right_aligned());
+
+    let items = rows.into_iter().map(|(catch_index, line)| {
+        let item = ListItem::new(Line::from(line));
+        if catch_index == state.selected_index {
+            item.style(Modifier::REVERSED)
+        } else {
+            item
+        }
+    });
+    let list = List::new(items).block(block);
+    let mut list_state = ListState::default().with_offset(offset);
+    StatefulWidget::render(list, area, buf, &mut list_state);
+
+    if total_rows > visible_rows {
+        let scroll_positions = total_rows - visible_rows + 1;
+        let mut scrollbar_state = ScrollbarState::new(scroll_positions)
+            .viewport_content_length(visible_rows)
+            .position(offset);
+        let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight);
+        StatefulWidget::render(scrollbar, list_area, buf, &mut scrollbar_state);
+    }
+}
 
 fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState) {
     let title = Line::from(if state.search_string.is_empty() {
