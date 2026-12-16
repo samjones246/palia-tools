@@ -39,6 +39,7 @@ pub struct StorageState {
     pub search_string: String,
     pub inventory: Option<Inventory>,
     pub selected_index: usize,
+    pub offset: usize,
 }
 
 impl Default for StorageState {
@@ -47,6 +48,7 @@ impl Default for StorageState {
             search_string: Default::default(),
             inventory: None,
             selected_index: 0,
+            offset: 0,
         }
     }
 }
@@ -67,7 +69,34 @@ impl StorageState {
         Some(filtered)
     }
 
-    fn filtered_count(&self) -> usize {
+    pub fn total_counts(&self) -> (i32, i32) {
+        let search_string = Some(self.search_string.clone()).filter(|s| !s.is_empty());
+        self.inventory.as_ref().map_or((0, 0), |inventory| {
+            inventory
+                .filter(search_string)
+                .fold((0, 0), |(unstarred, starred), (_, &(u, s))| {
+                    (unstarred + u, starred + s)
+                })
+        })
+    }
+
+    /// Clamps the viewport offset and scrolls just enough to keep the selection visible.
+    pub fn normalize_offset(&mut self, len: usize, visible_rows: usize) -> usize {
+        if len == 0 || visible_rows == 0 {
+            self.offset = 0;
+            return 0;
+        }
+        let selected = self.selected_index.min(len - 1);
+        if selected < self.offset {
+            self.offset = selected;
+        } else if selected >= self.offset + visible_rows {
+            self.offset = selected + 1 - visible_rows;
+        }
+        self.offset = self.offset.min(len.saturating_sub(visible_rows));
+        self.offset
+    }
+
+    pub fn filtered_count(&self) -> usize {
         let search_string = Some(self.search_string.clone()).filter(|s| !s.is_empty());
         self.inventory
             .as_ref()
@@ -254,7 +283,7 @@ mod tests {
             ..App::default()
         };
 
-        let mut terminal = Terminal::new(TestBackend::new(40, 20)).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
         terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
 
         let screen = screen_text(&terminal);
@@ -270,6 +299,14 @@ mod tests {
             screen.contains('▲') && screen.contains('█') && screen.contains('▼'),
             "scrollbar not rendered:\n{screen}"
         );
+        assert!(
+            screen.contains("47-60 of 60"),
+            "scroll progress missing:\n{screen}"
+        );
+        assert!(
+            screen.contains("Total: 1830 (Unstarred: 1830 | Starred: 0)"),
+            "total counts missing:\n{screen}"
+        );
 
         if let Some(SubMenu::Storage(state)) = &mut app.sub_menu {
             state.selected_index = 0;
@@ -281,5 +318,49 @@ mod tests {
             screen.contains("Item00"),
             "list did not scroll up:\n{screen}"
         );
+        assert!(
+            screen.contains("1-14 of 60"),
+            "scroll progress did not update:\n{screen}"
+        );
+    }
+
+    #[test]
+    fn total_counts_respect_filter() {
+        let inventory = Inventory::from(HashMap::from([
+            ("Apple".to_string(), (2, 1)),
+            ("Apricot".to_string(), (3, 4)),
+            ("Carrot".to_string(), (5, 6)),
+        ]));
+        let mut state = StorageState {
+            inventory: Some(inventory),
+            ..StorageState::default()
+        };
+
+        assert_eq!(state.total_counts(), (10, 11));
+
+        state.search_string = "ap".to_string();
+        assert_eq!(state.total_counts(), (5, 5));
+    }
+
+    #[test]
+    fn offset_scrolls_only_at_viewport_edges() {
+        let mut state = StorageState {
+            selected_index: 0,
+            ..StorageState::default()
+        };
+
+        assert_eq!(state.normalize_offset(100, 10), 0);
+
+        state.selected_index = 5;
+        assert_eq!(state.normalize_offset(100, 10), 0);
+
+        state.selected_index = 10;
+        assert_eq!(state.normalize_offset(100, 10), 1);
+
+        state.selected_index = 9;
+        assert_eq!(state.normalize_offset(100, 10), 1);
+
+        state.selected_index = 0;
+        assert_eq!(state.normalize_offset(100, 10), 0);
     }
 }

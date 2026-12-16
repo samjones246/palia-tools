@@ -7,7 +7,7 @@ use ratatui::{
     symbols::border,
     text::Line,
     widgets::{
-        Block, List, ListState, Padding, Paragraph, Row, Scrollbar, ScrollbarOrientation,
+        Block, List, ListState, Padding, Paragraph, Scrollbar, ScrollbarOrientation,
         ScrollbarState, StatefulWidget, Widget,
     },
 };
@@ -68,28 +68,48 @@ fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState) {
         format!(" {} ", state.search_string).clone().blue()
     });
 
-    let block = Block::bordered().title(title.left_aligned());
+    let block = Block::bordered().title(title.clone().left_aligned());
     let list_area = block.inner(area);
 
     state.clamp_selection();
-    let Some(filtered) = state.filtered_items() else {
+    if state.inventory.is_none() {
         Paragraph::new(" Waiting for reader data... ".italic().gray())
             .block(block)
             .render(area, buf);
         return;
+    }
+
+    let len = state.filtered_count();
+    let visible_rows = list_area.height as usize;
+    let offset = state.normalize_offset(len, visible_rows);
+    let filtered = state.filtered_items().unwrap_or_default();
+    let (start, end) = if len == 0 || visible_rows == 0 {
+        (0, 0)
+    } else {
+        (offset.min(len - 1) + 1, (offset + visible_rows).min(len))
     };
+    let progress = format!(" {start}-{end} of {len} ");
+    let (unstarred, starred) = state.total_counts();
+    let total = unstarred + starred;
+    let counts_title = format!(" Total: {total} (Unstarred: {unstarred} | Starred: {starred}) ");
+    let block = Block::bordered()
+        .title(title.left_aligned())
+        .title(Line::from(counts_title).right_aligned())
+        .title_bottom(Line::from(progress).right_aligned());
+
     let selected = (!filtered.is_empty()).then_some(state.selected_index);
     let items = filtered.iter().map(|(n, (u, s))| format!("{n}: {u}/{s}"));
     let list = List::new(items)
         .block(block)
         .highlight_style(Modifier::REVERSED);
 
-    let mut list_state = ListState::default().with_selected(selected);
+    let mut list_state = ListState::default()
+        .with_selected(selected)
+        .with_offset(offset);
     StatefulWidget::render(list, area, buf, &mut list_state);
 
-    let visible_rows = list_area.height as usize;
-    if filtered.len() > visible_rows {
-        let mut scrollbar_state = ScrollbarState::new(filtered.len())
+    if len > visible_rows {
+        let mut scrollbar_state = ScrollbarState::new(len)
             .viewport_content_length(visible_rows)
             .position(list_state.offset());
         let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight);
