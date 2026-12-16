@@ -1,5 +1,6 @@
 use enum_iterator::Sequence;
 use palia::Inventory;
+use palia::event::{PaliaEvent, Storage as StorageEvent};
 
 use crate::app::MainMenuOption::{Fishing, Storage};
 
@@ -43,7 +44,7 @@ impl Default for StorageState {
     fn default() -> Self {
         Self {
             search_string: Default::default(),
-            inventory: Some(Inventory::dummy()),
+            inventory: None,
         }
     }
 }
@@ -64,11 +65,23 @@ impl StorageState {
 pub struct App {
     pub sub_menu: Option<SubMenu>,
     pub selected_menu_index: usize,
+    pub storage: Option<Inventory>,
 }
 
 impl App {
     pub fn new() -> Self {
         App::default()
+    }
+    pub fn handle_event(&mut self, ev: PaliaEvent) {
+        match ev {
+            PaliaEvent::Storage(StorageEvent::Update(inv)) => {
+                if let Some(SubMenu::Storage(state)) = &mut self.sub_menu {
+                    state.inventory = Some(inv.clone());
+                }
+                self.storage = Some(inv);
+            }
+            PaliaEvent::Fishing(_) => {}
+        }
     }
     pub fn navigate_to_selection(&mut self) {
         self.sub_menu = Some(self.selected_screen());
@@ -98,7 +111,10 @@ impl App {
     pub fn selected_screen(&self) -> SubMenu {
         match self.selected_option() {
             Fishing => SubMenu::Fishing(FishingState::default()),
-            Storage => SubMenu::Storage(StorageState::default()),
+            Storage => SubMenu::Storage(StorageState {
+                inventory: self.storage.clone(),
+                ..StorageState::default()
+            }),
         }
     }
 }

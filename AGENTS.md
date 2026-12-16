@@ -3,7 +3,7 @@
 Personal Palia tooling. Rust workspace with three crates:
 
 - `palia/` — shared, platform-agnostic types: `Inventory` (name → `(unstarred, starred)` counts), `game_clock`, and `event::PaliaEvent` (serde event enum; currently unused).
-- `reader/` — Windows-only CLI. Attaches to Palia, reads game memory **read-only**, logs fishing catches to SQLite.
+- `reader/` — Windows-only CLI. Attaches to Palia, reads game memory **read-only**, logs fishing catches to SQLite, and emits JSON events to the UI.
 - `ui/` — host TUI (ratatui/crossterm) skeleton. Currently renders `Inventory::dummy()`; not wired to live reader data yet.
 
 ## Build & verify
@@ -29,6 +29,12 @@ cargo build   --release --target x86_64-pc-windows-gnu -p reader
 - `reader` waits for `PaliaClientSteam-Win64-Shipping.exe` (Steam build), reattaches after the game closes, and exits on Ctrl+C. It takes no CLI arguments; `run.sh`'s `-ui` flag is ignored.
 - DB path comes from `DB_PATH`; default is `./palia-tools.db` (`reader/src/main.rs`). `run.sh` points it at `Z:/.../fish.db`, a Windows-style path because it runs under Wine. Ignore the README's "default path `.`".
 - Memory access is read-only (`ReadProcessMemory` only). Keep it that way.
+
+## Reader → UI events
+
+- `reader` is the TCP client; `ui` listens. Events are `palia::event::PaliaEvent` values as newline-delimited JSON.
+- Default `127.0.0.1:7878`; both sides read `PALIA_UI_ADDR`.
+- Storage snapshots are pushed every ~1s (`STORAGE_POLL_INTERVAL` in `reader/src/main.rs`); the UI keeps the latest in `App.storage`.
 
 ## Game-memory model
 

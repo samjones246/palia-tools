@@ -33,8 +33,13 @@ impl PlayerModule {
         self.inventory_cache = Some(inv.clone());
         Some(inv)
     }
-    pub fn storage(&mut self, ctx: &Ctx, ch: &AValeriaCharacter) -> Option<Inventory> {
-        if let Some(inv) = self.storage_cache.as_ref() {
+    pub fn storage(
+        &mut self,
+        ctx: &Ctx,
+        ch: &AValeriaCharacter,
+        refresh: bool,
+    ) -> Option<Inventory> {
+        if !refresh && let Some(inv) = self.storage_cache.as_ref() {
             return Some(inv.clone());
         }
         let storage = Inventory::from(read_storage(ctx, ch, &mut self.item_cache)?);

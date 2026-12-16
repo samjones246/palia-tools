@@ -1,11 +1,15 @@
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
+
+pub mod event;
+
 pub fn game_clock(t: f32) -> (u32, u32) {
     let minutes = (t.rem_euclid(1.0) * 24.0 * 60.0).floor() as u32 % (24 * 60);
     (minutes / 60, minutes % 60)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Inventory(HashMap<String, (i32, i32)>);
 
 impl Inventory {

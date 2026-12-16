@@ -1,6 +1,7 @@
 use std::{thread, time::Duration};
 
 use crate::engine::resolve_pawn;
+use crate::events::EventSender;
 use crate::logger::Logger;
 use crate::palia::AValeriaCharacter;
 use crate::player::PlayerModule;
@@ -33,6 +34,7 @@ macro_rules! log_diff {
 }
 
 pub mod engine;
+pub mod events;
 pub mod fishing;
 pub mod logger;
 pub mod offsets;
@@ -47,6 +49,7 @@ pub mod world;
 const PROCESS_NAME: &str = "PaliaClientSteam-Win64-Shipping.exe";
 const ENV_DB_PATH: &str = "DB_PATH";
 const DEFAULT_DB_PATH: &str = "./palia-tools.db";
+const STORAGE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 static QUIT: AtomicBool = AtomicBool::new(false);
 
 fn quitting() -> bool {
@@ -67,7 +70,7 @@ fn sleep_unless_quit(dur: Duration) -> bool {
     quitting()
 }
 
-fn run(ctx: &Ctx) {
+fn run(ctx: &Ctx, events: &EventSender) {
     let logger_path = std::env::var(ENV_DB_PATH).unwrap_or(DEFAULT_DB_PATH.to_string());
     let mut last = State::default();
     let mut cache = StateCache::default();
@@ -76,6 +79,7 @@ fn run(ctx: &Ctx) {
 
     let mut player = PlayerModule::default();
     let mut world = WorldModule::default();
+    let mut last_storage_poll: Option<Instant> = None;
     let log_tick_durations = false;
 
     while !quitting() && ctx.p.is_alive() {
@@ -98,6 +102,15 @@ fn run(ctx: &Ctx) {
                 // state.fishing.log_diff(&last.fishing);
                 last = state;
             }
+
+            let storage_due =
+                last_storage_poll.is_none_or(|t: Instant| t.elapsed() >= STORAGE_POLL_INTERVAL);
+            if storage_due {
+                last_storage_poll = Some(Instant::now());
+                if let Some(inv) = player.storage(ctx, &ch, true) {
+                    events.send_storage(inv);
+                }
+            }
         }
         let duration = (chrono::Local::now().timestamp_micros() - start) as f64 / 1000f64;
         if log_tick_durations {
@@ -116,12 +129,13 @@ fn main() {
     .expect("install Ctrl+C handler");
 
     let mut announced = false;
+    let events = EventSender::new();
     while !quitting() {
         match try_attach(PROCESS_NAME) {
             Some((base, p)) => {
                 let ctx = Ctx::new(&p, base);
                 announced = false;
-                run(&ctx);
+                run(&ctx, &events);
                 if !quitting() {
                     println!("Game closed. Waiting for it to start again...");
                 }

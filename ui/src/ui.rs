@@ -67,10 +67,15 @@ fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState) {
 
     let block = Block::bordered().title(title.left_aligned());
 
-    let items = state.filtered_items().unwrap_or_default();
+    let Some(items) = state.filtered_items() else {
+        Paragraph::new(" Waiting for reader data... ".italic().gray())
+            .block(block)
+            .render(area, buf);
+        return;
+    };
     let items = items.iter().map(|(n, (u, s))| format!("{n}: {u}/{s}"));
     let list = List::new(items).block(block);
 
-    let mut state = ListState::default();
-    StatefulWidget::render(list, area, buf, &mut state);
+    let mut list_state = ListState::default();
+    StatefulWidget::render(list, area, buf, &mut list_state);
 }
