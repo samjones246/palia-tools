@@ -5,8 +5,11 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Stylize},
     symbols::border,
-    text::{Line, Text},
-    widgets::{Block, List, ListState, Padding, Paragraph, Row, StatefulWidget, Widget},
+    text::Line,
+    widgets::{
+        Block, List, ListState, Padding, Paragraph, Row, Scrollbar, ScrollbarOrientation,
+        ScrollbarState, StatefulWidget, Widget,
+    },
 };
 
 use crate::app::{
@@ -66,16 +69,30 @@ fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState) {
     });
 
     let block = Block::bordered().title(title.left_aligned());
+    let list_area = block.inner(area);
 
-    let Some(items) = state.filtered_items() else {
+    state.clamp_selection();
+    let Some(filtered) = state.filtered_items() else {
         Paragraph::new(" Waiting for reader data... ".italic().gray())
             .block(block)
             .render(area, buf);
         return;
     };
-    let items = items.iter().map(|(n, (u, s))| format!("{n}: {u}/{s}"));
-    let list = List::new(items).block(block);
+    let selected = (!filtered.is_empty()).then_some(state.selected_index);
+    let items = filtered.iter().map(|(n, (u, s))| format!("{n}: {u}/{s}"));
+    let list = List::new(items)
+        .block(block)
+        .highlight_style(Modifier::REVERSED);
 
-    let mut list_state = ListState::default();
+    let mut list_state = ListState::default().with_selected(selected);
     StatefulWidget::render(list, area, buf, &mut list_state);
+
+    let visible_rows = list_area.height as usize;
+    if filtered.len() > visible_rows {
+        let mut scrollbar_state = ScrollbarState::new(filtered.len())
+            .viewport_content_length(visible_rows)
+            .position(list_state.offset());
+        let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight);
+        StatefulWidget::render(scrollbar, list_area, buf, &mut scrollbar_state);
+    }
 }

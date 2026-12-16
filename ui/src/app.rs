@@ -38,6 +38,7 @@ pub struct FishingState {}
 pub struct StorageState {
     pub search_string: String,
     pub inventory: Option<Inventory>,
+    pub selected_index: usize,
 }
 
 impl Default for StorageState {
@@ -45,6 +46,7 @@ impl Default for StorageState {
         Self {
             search_string: Default::default(),
             inventory: None,
+            selected_index: 0,
         }
     }
 }
@@ -56,8 +58,41 @@ impl StorageState {
             return None;
         };
         let mut filtered: Vec<(&String, &(i32, i32))> = inventory.filter(search_string).collect();
-        filtered.sort_by(|(_, (u1, s1)), (_, (u2, s2))| (u1 + s1).cmp(&(u2 + s2)).reverse());
+        filtered.sort_by(|(n1, (u1, s1)), (n2, (u2, s2))| {
+            (u1 + s1)
+                .cmp(&(u2 + s2))
+                .reverse()
+                .then_with(|| n1.as_str().cmp(n2.as_str()))
+        });
         Some(filtered)
+    }
+
+    fn filtered_count(&self) -> usize {
+        let search_string = Some(self.search_string.clone()).filter(|s| !s.is_empty());
+        self.inventory
+            .as_ref()
+            .map_or(0, |inventory| inventory.filter(search_string).count())
+    }
+
+    pub fn cursor_up(&mut self) {
+        self.selected_index = self.selected_index.saturating_sub(1);
+    }
+
+    pub fn cursor_down(&mut self) {
+        let len = self.filtered_count();
+        self.selected_index = self
+            .selected_index
+            .saturating_add(1)
+            .min(len.saturating_sub(1));
+    }
+
+    /// Keeps the selection pointing at a real item in the currently filtered list.
+    pub fn clamp_selection(&mut self) {
+        let len = self.filtered_count();
+        self.selected_index = match len {
+            0 => 0,
+            _ => self.selected_index.min(len - 1),
+        };
     }
 }
 
@@ -77,6 +112,7 @@ impl App {
             PaliaEvent::Storage(StorageEvent::Update(inv)) => {
                 if let Some(SubMenu::Storage(state)) = &mut self.sub_menu {
                     state.inventory = Some(inv.clone());
+                    state.clamp_selection();
                 }
                 self.storage = Some(inv);
             }
@@ -116,5 +152,134 @@ impl App {
                 ..StorageState::default()
             }),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    #[test]
+    fn equal_totals_sort_by_name() {
+        let inventory = Inventory::from(HashMap::from([
+            ("Zucchini".to_string(), (2, 0)),
+            ("Apple".to_string(), (1, 1)),
+            ("Carrot".to_string(), (2, 0)),
+        ]));
+        let state = StorageState {
+            inventory: Some(inventory),
+            ..StorageState::default()
+        };
+
+        let names: Vec<&str> = state
+            .filtered_items()
+            .unwrap()
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+
+        assert_eq!(names, ["Apple", "Carrot", "Zucchini"]);
+    }
+
+    #[test]
+    fn selection_moves_within_bounds() {
+        let inventory = Inventory::from(HashMap::from([
+            ("Apple".to_string(), (2, 0)),
+            ("Carrot".to_string(), (1, 0)),
+        ]));
+        let mut state = StorageState {
+            inventory: Some(inventory),
+            ..StorageState::default()
+        };
+
+        state.cursor_up();
+        assert_eq!(state.selected_index, 0);
+        state.cursor_down();
+        assert_eq!(state.selected_index, 1);
+        state.cursor_down();
+        assert_eq!(state.selected_index, 1);
+        state.cursor_up();
+        assert_eq!(state.selected_index, 0);
+    }
+
+    #[test]
+    fn selection_clamps_when_filtered_list_shrinks() {
+        let inventory = Inventory::from(HashMap::from([
+            ("Apple".to_string(), (2, 0)),
+            ("Carrot".to_string(), (1, 0)),
+        ]));
+        let mut state = StorageState {
+            inventory: Some(inventory),
+            ..StorageState::default()
+        };
+        state.cursor_down();
+        assert_eq!(state.selected_index, 1);
+
+        state.search_string = "App".to_string();
+        state.clamp_selection();
+        assert_eq!(state.selected_index, 0);
+
+        state.search_string = "zzz".to_string();
+        state.clamp_selection();
+        assert_eq!(state.selected_index, 0);
+    }
+
+    #[test]
+    fn storage_list_scrolls_to_selection() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        fn screen_text(terminal: &Terminal<TestBackend>) -> String {
+            let buffer = terminal.backend().buffer();
+            (0..buffer.area.height)
+                .map(|y| {
+                    (0..buffer.area.width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+
+        let items = (0..60)
+            .map(|i| (format!("Item{i:02}"), (60 - i, 0)))
+            .collect::<HashMap<_, _>>();
+        let mut app = App {
+            sub_menu: Some(SubMenu::Storage(StorageState {
+                inventory: Some(Inventory::from(items)),
+                selected_index: 59,
+                ..StorageState::default()
+            })),
+            ..App::default()
+        };
+
+        let mut terminal = Terminal::new(TestBackend::new(40, 20)).unwrap();
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+
+        let screen = screen_text(&terminal);
+        assert!(
+            screen.contains("Item59"),
+            "selected item not visible:\n{screen}"
+        );
+        assert!(
+            !screen.contains("Item00"),
+            "list did not scroll down:\n{screen}"
+        );
+        assert!(
+            screen.contains('▲') && screen.contains('█') && screen.contains('▼'),
+            "scrollbar not rendered:\n{screen}"
+        );
+
+        if let Some(SubMenu::Storage(state)) = &mut app.sub_menu {
+            state.selected_index = 0;
+        }
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+
+        let screen = screen_text(&terminal);
+        assert!(
+            screen.contains("Item00"),
+            "list did not scroll up:\n{screen}"
+        );
     }
 }
