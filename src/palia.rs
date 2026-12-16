@@ -58,7 +58,7 @@ remote_struct! {
 
 remote_struct! {
     /** class UVAL_ItemTypeDefinitionAsset */
-    pub struct UItemTypeDefinitionAsset [size = 0x0908] {
+    pub struct UItemTypeDefinitionAsset [size = 0x09F8] {
         0x0588 => pub sell_value_config: FDataTableRowHandle,
     }
 }
@@ -80,16 +80,16 @@ remote_struct! {
 
 remote_struct! {
     /** class AValeriaCharacter */
-    pub struct AValeriaCharacter [size = 0x1A40] {
-        0x09F8 => pub fishing: Ptr<UFishingComponent>,
-        0x09C0 => pub inventory: Ptr<UInventoryComponent>,
-        0x09C8 => pub storage: Ptr<UStorageComponent>,
+    pub struct AValeriaCharacter [size = 0x1F40] {
+        0x0A10 => pub fishing: Ptr<UFishingComponent>,
+        0x09D8 => pub inventory: Ptr<UInventoryComponent>,
+        0x09E0 => pub storage: Ptr<UStorageComponent>,
     }
 }
 
 remote_struct! {
     /** class UStorageComponent */
-    pub struct UStorageComponent [size = 0x01D8] {
+    pub struct UStorageComponent [size = 0x0298] {
         0x0148 => pub primary_storage: FStoragePool,
     }
 }
@@ -102,7 +102,7 @@ remote_struct! {
 }
 
 remote_struct! {
-    pub struct UInventoryComponent [size = 0x0158] {
+    pub struct UInventoryComponent [size = 0x0238] {
         0x00E8 => pub bags: TArray<FInventoryBag>
     }
 }
@@ -172,8 +172,8 @@ remote_struct! {
 uobject!(UFishingComponent, UValeriaWaterBodyComponent);
 
 remote_struct! {
-    pub struct AValEnvironmentManager [size = 0x0FC0] {
-        0x0458 => pub current_time: f32,
-        0x0464 => pub current_time_of_day_state: TimePeriod,
+    pub struct AValEnvironmentManager [size = 0x0FF0] {
+        0x046C => pub current_time: f32,
+        0x0478 => pub current_time_of_day_state: TimePeriod,
     }
 }

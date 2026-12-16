@@ -72,11 +72,11 @@ impl FishingState {
         log_diff!(
             self,
             last,
-            // action,
-            // result,
+            action,
+            result,
             fish_blueprint,
-            // fish_variants,
-            // water_body_config_asset,
+            fish_variants,
+            water_body_config_asset,
         );
     }
     pub fn log_catches(
