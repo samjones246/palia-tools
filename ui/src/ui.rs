@@ -109,7 +109,8 @@ fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState) {
     StatefulWidget::render(list, area, buf, &mut list_state);
 
     if len > visible_rows {
-        let mut scrollbar_state = ScrollbarState::new(len)
+        let scroll_positions = len - visible_rows + 1;
+        let mut scrollbar_state = ScrollbarState::new(scroll_positions)
             .viewport_content_length(visible_rows)
             .position(list_state.offset());
         let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight);

@@ -299,6 +299,15 @@ mod tests {
             screen.contains('▲') && screen.contains('█') && screen.contains('▼'),
             "scrollbar not rendered:\n{screen}"
         );
+        let lines: Vec<&str> = screen.lines().collect();
+        let end_row = lines
+            .iter()
+            .position(|line| line.contains('▼'))
+            .expect("scrollbar end missing");
+        assert!(
+            lines[end_row - 1].contains('█'),
+            "scrollbar thumb did not reach the bottom:\n{screen}"
+        );
         assert!(
             screen.contains("47-60 of 60"),
             "scroll progress missing:\n{screen}"
