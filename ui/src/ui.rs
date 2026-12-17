@@ -157,7 +157,9 @@ fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState) {
         .title_bottom(Line::from(progress).right_aligned());
 
     let selected = (!filtered.is_empty()).then_some(state.selected_index);
-    let items = filtered.iter().map(|(n, (u, s))| format!("{n}: {u}/{s}"));
+    let items = filtered
+        .iter()
+        .map(|(item, (u, s))| format!("{}: {u}/{s}", item.display_name()));
     let list = List::new(items)
         .block(block)
         .highlight_style(Modifier::REVERSED);

@@ -1,5 +1,5 @@
-use palia::Inventory;
 use palia::event::{Catch as WireCatch, ExtraLoot as WireExtraLoot};
+use palia::{Inventory, Item};
 
 use crate::{
     events::EventSender,
@@ -108,29 +108,39 @@ impl FishingState {
                     .inventory(ctx, ch, true)
                     .zip(cache.inventory_snapshot.clone())
                     .map(|(now, prev)| now.subtract(&prev));
+                // The caught fish is the fish item added to the inventory by
+                // this cast; its display name is what the player sees in-game.
+                let caught_fish = inv_diff.as_ref().and_then(|inv| {
+                    inv.entries()
+                        .filter(|(item, (u, s))| {
+                            item.asset_name.starts_with("Fish_") && (*u > 0 || *s > 0)
+                        })
+                        .max_by_key(|(_, (u, s))| *u + *s)
+                        .map(|(item, _)| item.clone())
+                });
                 let bait_consumed = inv_diff.as_ref().and_then(|inv_diff| {
-                    if inv_diff.unstarred_count_of(ITEM_WORM) < 0 {
+                    if inv_diff.unstarred_count_of_asset(ITEM_WORM) < 0 {
                         Some(BaitType::Worm)
-                    } else if inv_diff.unstarred_count_of(ITEM_GLOW_WORM) < 0 {
+                    } else if inv_diff.unstarred_count_of_asset(ITEM_GLOW_WORM) < 0 {
                         Some(BaitType::GlowWorm)
                     } else {
                         None
                     }
                 });
-                let extra_loot: Vec<(&String, bool, &i32)> = inv_diff
+                let extra_loot: Vec<(&Item, bool, &i32)> = inv_diff
                     .as_ref()
                     .map(|inv| {
                         inv.entries()
-                            .map(|(n, (u, s))| vec![(n, false, u), (n, true, s)])
-                            .flatten()
-                            .filter(|(n, _, c)| !n.starts_with("Fish_") && c.is_positive())
+                            .filter(|(item, _)| !item.asset_name.starts_with("Fish_"))
+                            .flat_map(|(item, (u, s))| [(item, false, u), (item, true, s)])
+                            .filter(|(_, _, c)| c.is_positive())
                             .collect()
                     })
                     .unwrap_or_default();
                 let wire_extra_loot: Vec<WireExtraLoot> = extra_loot
                     .iter()
-                    .map(|(item_name, loot_starred, quantity)| WireExtraLoot {
-                        item_name: item_name.to_string(),
+                    .map(|(item, loot_starred, quantity)| WireExtraLoot {
+                        item_name: item.display_name().to_string(),
                         is_starred: *loot_starred,
                         quantity: **quantity,
                     })
@@ -139,6 +149,7 @@ impl FishingState {
                 let ev = CatchEvent {
                     timestamp_ms: CatchEvent::now_ms(),
                     outcome: format!("{:?}", self.result.unwrap()),
+                    // Persisted logs keep the stable asset name.
                     fish_asset: self.fish_blueprint.clone(),
                     is_starred: Some(is_starred),
                     bait: bait_consumed.map(|b| format!("{b:?}")),
@@ -146,7 +157,20 @@ impl FishingState {
                     game_time,
                     time_period: time_period.as_ref().map(|p| format!("{p:?}")),
                 };
-                println!("{}", ev.describe());
+                let wire_catch = WireCatch {
+                    real_time_ms: ev.timestamp_ms,
+                    game_time: palia::game_clock(ev.game_time.unwrap_or_default()),
+                    time_period: ev.time_period.clone(),
+                    fish_name: caught_fish
+                        .map(|item| item.display_name().to_string())
+                        .or_else(|| self.fish_blueprint.clone()),
+                    is_starred,
+                    water_body_name: ev.water_body.clone(),
+                    bait: ev.bait.clone(),
+                    is_success: matches!(self.result, Some(FishingResult::Success)),
+                    extra_loot: wire_extra_loot,
+                };
+                println!("{}", wire_catch.describe());
                 let catch_id = match logger.log_catch(&ev) {
                     Ok(id) => id,
                     Err(e) => {
@@ -154,29 +178,22 @@ impl FishingState {
                         return;
                     }
                 };
-                for (item_name, is_starred, quantity) in extra_loot {
+                for ((item, is_starred, quantity), wire) in
+                    extra_loot.into_iter().zip(&wire_catch.extra_loot)
+                {
+                    println!(" - {}", wire.describe());
+                    // Persisted logs keep the stable asset name.
                     let ev = ExtraLootEvent {
                         catch_id,
-                        item_name: item_name.to_string(),
+                        item_name: item.asset_name.clone(),
                         is_starred,
                         quantity: *quantity,
                     };
-                    println!(" - {}", ev.describe());
                     if let Err(e) = logger.log_extra_loot(&ev) {
                         eprintln!("log failed: {e}");
                     }
                 }
-                events.send_catch(WireCatch {
-                    real_time_ms: ev.timestamp_ms,
-                    game_time: palia::game_clock(ev.game_time.unwrap_or_default()),
-                    time_period: ev.time_period,
-                    fish_name: ev.fish_asset,
-                    is_starred,
-                    water_body_name: ev.water_body,
-                    bait: ev.bait,
-                    is_success: matches!(self.result, Some(FishingResult::Success)),
-                    extra_loot: wire_extra_loot,
-                });
+                events.send_catch(wire_catch);
             }
             _ => {}
         }

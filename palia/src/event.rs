@@ -25,6 +25,7 @@ pub enum Fishing {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExtraLoot {
+    /// Display name when available, otherwise the asset name.
     pub item_name: String,
     pub is_starred: bool,
     pub quantity: i32,
@@ -46,6 +47,7 @@ pub struct Catch {
     pub real_time_ms: i64,
     pub game_time: (u32, u32),
     pub time_period: Option<String>,
+    /// Display name when available, otherwise the asset name.
     pub fish_name: Option<String>,
     pub is_starred: bool,
     pub water_body_name: Option<String>,
@@ -104,10 +106,38 @@ mod tests {
 
     #[test]
     fn storage_event_wire_shape() {
-        let inv = Inventory::from(HashMap::from([("Carrot".to_string(), (3, 1))]));
+        let inv = Inventory::from(HashMap::from([(
+            crate::Item::new("Carrot", Some("Carrot".to_string())),
+            (3, 1),
+        )]));
         let ev = PaliaEvent::Storage(Storage::Update(inv));
         let json = serde_json::to_string(&ev).unwrap();
-        assert_eq!(json, r#"{"Storage":{"Update":{"Carrot":[3,1]}}}"#);
+        assert_eq!(
+            json,
+            r#"{"Storage":{"Update":{"Carrot":{"display_name":"Carrot","unstarred":3,"starred":1}}}}"#
+        );
+        let parsed: PaliaEvent = serde_json::from_str(&json).unwrap();
+        match parsed {
+            PaliaEvent::Storage(Storage::Update(inv)) => {
+                let entries: Vec<_> = inv.entries().collect();
+                assert_eq!(entries.len(), 1);
+                assert_eq!(entries[0].0.asset_name, "Carrot");
+                assert_eq!(entries[0].0.display_name.as_deref(), Some("Carrot"));
+                assert_eq!(*entries[0].1, (3, 1));
+            }
+            _ => panic!("unexpected event"),
+        }
+    }
+
+    #[test]
+    fn storage_event_omits_missing_display_name() {
+        let inv = Inventory::from(HashMap::from([(crate::Item::new("Carrot", None), (3, 1))]));
+        let ev = PaliaEvent::Storage(Storage::Update(inv));
+        let json = serde_json::to_string(&ev).unwrap();
+        assert_eq!(
+            json,
+            r#"{"Storage":{"Update":{"Carrot":{"unstarred":3,"starred":1}}}}"#
+        );
         let _: PaliaEvent = serde_json::from_str(&json).unwrap();
     }
 
@@ -117,13 +147,13 @@ mod tests {
             real_time_ms: 0,
             game_time: (6, 5),
             time_period: Some("Morning".to_string()),
-            fish_name: Some("BP_Fish_Carp_C".to_string()),
+            fish_name: Some("Carp".to_string()),
             is_starred: true,
             water_body_name: Some("WaterBody.Default".to_string()),
             bait: Some("Worm".to_string()),
             is_success: true,
             extra_loot: vec![ExtraLoot {
-                item_name: "Item_Coin".to_string(),
+                item_name: "Coin".to_string(),
                 is_starred: false,
                 quantity: 3,
             }],
@@ -132,8 +162,8 @@ mod tests {
         assert_eq!(
             catch.log_lines(),
             [
-                "[1970-01-01 00:00:00][06:05/Morning] Success: BP_Fish_Carp_C * from WaterBody.Default, bait: Worm",
-                " - extra loot: 3x Item_Coin",
+                "[1970-01-01 00:00:00][06:05/Morning] Success: Carp * from WaterBody.Default, bait: Worm",
+                " - extra loot: 3x Coin",
             ]
         );
     }

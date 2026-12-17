@@ -1,7 +1,7 @@
 use num_enum::TryFromPrimitive;
 
 use crate::{
-    remote::{FName, Ptr, SoftPtr, TArray, WeakPtr},
+    remote::{FName, FText, Ptr, SoftPtr, TArray, WeakPtr},
     remote_enum, remote_struct, uobject,
 };
 
@@ -54,6 +54,7 @@ remote_struct! {
 remote_struct! {
     /** class UVAL_ItemTypeDefinitionAsset */
     pub struct UItemTypeDefinitionAsset [size = 0x09F8] {
+        0x0098 => pub display_name: FText,
         0x0588 => pub sell_value_config: FDataTableRowHandle,
     }
 }

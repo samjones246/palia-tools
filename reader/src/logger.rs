@@ -1,5 +1,3 @@
-use chrono::TimeZone;
-use palia::game_clock;
 use rusqlite::{Connection, Result, params};
 use std::fmt::Debug;
 use std::path::Path;
@@ -28,48 +26,13 @@ impl CatchEvent {
     }
 }
 
-impl CatchEvent {
-    pub fn describe(&self) -> String {
-        let (h, m) = game_clock(self.game_time.unwrap_or_default());
-        format!(
-            "[{}][{:02}:{:02}/{}] {}: {}{}from {}, bait: {}",
-            chrono::Utc
-                .timestamp_millis_opt(self.timestamp_ms)
-                .map(|dt| dt.format("%Y-%m-%d %H:%M:%S"))
-                .unwrap(),
-            h,
-            m,
-            self.time_period.clone().unwrap_or("Unknown".to_string()),
-            self.outcome,
-            self.fish_asset.clone().unwrap_or("Unknown".to_string()),
-            if self.is_starred.unwrap_or_default() {
-                " * "
-            } else {
-                " "
-            },
-            self.water_body.clone().unwrap_or("Unknown".to_string()),
-            self.bait.clone().unwrap_or("None".to_string())
-        )
-    }
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct ExtraLootEvent {
     pub catch_id: i64,
+    /// Stable asset name (not the display name).
     pub item_name: String,
     pub is_starred: bool,
     pub quantity: i32,
-}
-
-impl ExtraLootEvent {
-    pub fn describe(&self) -> String {
-        format!(
-            "extra loot: {}x {}{}",
-            self.quantity,
-            self.item_name,
-            if self.is_starred { " *" } else { "" },
-        )
-    }
 }
 
 pub struct Logger {

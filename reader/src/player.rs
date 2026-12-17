@@ -1,4 +1,4 @@
-use palia::Inventory;
+use palia::{Inventory, Item};
 
 use crate::{
     palia::{AValeriaCharacter, FValeriaItem, UItemTypeDefinitionAsset},
@@ -15,7 +15,7 @@ pub struct PlayerModule {
 
 #[derive(Default)]
 pub struct ItemCache {
-    asset_name: HashMap<FName, String>,
+    items: HashMap<FName, Item>,
     missed: HashSet<FName>,
 }
 
@@ -58,7 +58,7 @@ fn read_storage(
     ctx: &Ctx,
     ch: &AValeriaCharacter,
     cache: &mut ItemCache,
-) -> Option<HashMap<String, (i32, i32)>> {
+) -> Option<HashMap<Item, (i32, i32)>> {
     let storage = ch.storage.get(ctx)?;
     let items = storage.primary_storage.items_client.iter(ctx);
     let counts = count_items(ctx, items, cache);
@@ -69,7 +69,7 @@ fn read_bags(
     ctx: &Ctx,
     ch: &AValeriaCharacter,
     cache: &mut ItemCache,
-) -> Option<HashMap<String, (i32, i32)>> {
+) -> Option<HashMap<Item, (i32, i32)>> {
     let inv = ch.inventory.get(ctx)?;
     let all_items: Vec<FValeriaItem> = inv
         .bags
@@ -85,40 +85,40 @@ fn count_items(
     ctx: &Ctx,
     items: impl Iterator<Item = FValeriaItem>,
     cache: &mut ItemCache,
-) -> HashMap<String, (i32, i32)> {
-    let mut unstarred: HashMap<String, i32> = HashMap::new();
-    let mut starred: HashMap<String, i32> = HashMap::new();
+) -> HashMap<Item, (i32, i32)> {
+    let mut unstarred: HashMap<Item, i32> = HashMap::new();
+    let mut starred: HashMap<Item, i32> = HashMap::new();
     for item in items {
-        let Some(name) = item_name(ctx, cache, &item.item_type) else {
+        let Some(item_data) = resolve_item(ctx, cache, &item.item_type) else {
             continue;
         };
         if item.metadata.quality_stars > 0 {
-            *starred.entry(name).or_default() += item.amount;
+            *starred.entry(item_data).or_default() += item.amount;
         } else {
-            *unstarred.entry(name).or_default() += item.amount;
+            *unstarred.entry(item_data).or_default() += item.amount;
         }
     }
-    let keys: HashSet<&String> = unstarred.keys().chain(starred.keys()).collect();
+    let keys: HashSet<&Item> = unstarred.keys().chain(starred.keys()).collect();
     let mut counted = HashMap::new();
-    for name in keys {
-        let c_unstarred = *unstarred.get(name).unwrap_or(&0);
-        let c_starred = *starred.get(name).unwrap_or(&0);
-        counted.insert(name.to_string(), (c_unstarred, c_starred));
+    for item in keys {
+        let c_unstarred = *unstarred.get(item).unwrap_or(&0);
+        let c_starred = *starred.get(item).unwrap_or(&0);
+        counted.insert(item.clone(), (c_unstarred, c_starred));
     }
     counted
 }
 
-fn item_name(
+fn resolve_item(
     ctx: &Ctx,
     cache: &mut ItemCache,
     item_type: &SoftPtr<UItemTypeDefinitionAsset>,
-) -> Option<String> {
+) -> Option<Item> {
     let key = item_type.asset_fname();
     if key.is_none() {
         return None;
     }
-    if let Some(name) = cache.asset_name.get(&key) {
-        return Some(name.clone());
+    if let Some(item) = cache.items.get(&key) {
+        return Some(item.clone());
     }
 
     let Some(_) = item_type.object_addr(ctx) else {
@@ -130,7 +130,14 @@ fn item_name(
         }
         return None;
     };
-    let name = item_type.asset_name(ctx)?.replace("DA_ItemType_", "");
-    cache.asset_name.insert(key, name.clone());
-    Some(name)
+    let asset_name = item_type.asset_name(ctx)?.replace("DA_ItemType_", "");
+    // The in-game display name is optional; the asset name remains the identity
+    // used by tracking logic and persisted logs.
+    let display_name = item_type
+        .get(ctx)
+        .and_then(|asset| asset.display_name.resolve(ctx))
+        .filter(|name| !name.is_empty());
+    let item = Item::new(asset_name, display_name);
+    cache.items.insert(key, item.clone());
+    Some(item)
 }

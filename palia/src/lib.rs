@@ -26,15 +26,116 @@ pub fn time_period(hour: u32) -> &'static str {
     }
 }
 
+/// A tracked item. `asset_name` is the `DA_ItemType_`-stripped asset name and
+/// is the stable identity (lookups and persisted logs); `display_name` is the
+/// in-game name when it could be resolved.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Inventory(HashMap<String, (i32, i32)>);
+pub struct Item {
+    pub asset_name: String,
+    pub display_name: Option<String>,
+}
+
+impl Item {
+    pub fn new(asset_name: impl Into<String>, display_name: Option<String>) -> Self {
+        Self {
+            asset_name: asset_name.into(),
+            display_name: display_name.filter(|name| !name.is_empty()),
+        }
+    }
+
+    /// The name to show to the user: the display name when available, otherwise
+    /// the asset name.
+    pub fn display_name(&self) -> &str {
+        self.display_name.as_deref().unwrap_or(&self.asset_name)
+    }
+}
+
+// Items are identified by asset name only, so a lookup probe without a display
+// name matches the cached item.
+impl PartialEq for Item {
+    fn eq(&self, other: &Self) -> bool {
+        self.asset_name == other.asset_name
+    }
+}
+impl Eq for Item {}
+impl std::hash::Hash for Item {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.asset_name.hash(state);
+    }
+}
+impl std::borrow::Borrow<str> for Item {
+    fn borrow(&self) -> &str {
+        &self.asset_name
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Inventory(HashMap<Item, (i32, i32)>);
+
+#[derive(Serialize)]
+struct InventoryCountsRef<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    display_name: Option<&'a str>,
+    unstarred: i32,
+    starred: i32,
+}
+
+#[derive(Deserialize)]
+struct InventoryCounts {
+    #[serde(default)]
+    display_name: Option<String>,
+    unstarred: i32,
+    starred: i32,
+}
+
+impl Serialize for Inventory {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (item, (unstarred, starred)) in &self.0 {
+            map.serialize_entry(
+                &item.asset_name,
+                &InventoryCountsRef {
+                    display_name: item.display_name.as_deref(),
+                    unstarred: *unstarred,
+                    starred: *starred,
+                },
+            )?;
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Inventory {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let entries = HashMap::<String, InventoryCounts>::deserialize(deserializer)?;
+        Ok(Inventory::from(
+            entries
+                .into_iter()
+                .map(|(asset_name, counts)| {
+                    (
+                        Item::new(asset_name, counts.display_name),
+                        (counts.unstarred, counts.starred),
+                    )
+                })
+                .collect(),
+        ))
+    }
+}
 
 impl Inventory {
-    pub fn from(map: HashMap<String, (i32, i32)>) -> Self {
+    pub fn from(map: HashMap<Item, (i32, i32)>) -> Self {
         Self(map)
     }
     pub fn log(&self) {
-        for (name, (unstarred, starred)) in &self.0 {
+        for (item, (unstarred, starred)) in &self.0 {
+            let name = item.display_name();
             match (unstarred, starred) {
                 (0, 0) => continue,
                 (u, 0) => println!("{name}: {u}"),
@@ -43,46 +144,49 @@ impl Inventory {
             }
         }
     }
-    pub fn counts_of(&self, name: &str) -> (i32, i32) {
-        *self.0.get(name).unwrap_or(&(0, 0))
+    pub fn counts_of_asset(&self, asset_name: &str) -> (i32, i32) {
+        *self.0.get(asset_name).unwrap_or(&(0, 0))
     }
-    pub fn total_count_of(&self, name: &str) -> i32 {
-        let (u, s) = self.counts_of(name);
+    pub fn total_count_of_asset(&self, asset_name: &str) -> i32 {
+        let (u, s) = self.counts_of_asset(asset_name);
         u + s
     }
-    pub fn unstarred_count_of(&self, name: &str) -> i32 {
-        self.counts_of(name).0
+    pub fn unstarred_count_of_asset(&self, asset_name: &str) -> i32 {
+        self.counts_of_asset(asset_name).0
     }
-    pub fn starred_count_of(&self, name: &str) -> i32 {
-        self.counts_of(name).1
+    pub fn starred_count_of_asset(&self, asset_name: &str) -> i32 {
+        self.counts_of_asset(asset_name).1
     }
     pub fn subtract(&self, other: &Self) -> Self {
         let mut out = HashMap::new();
         let keys = self.0.keys().chain(other.0.keys());
-        for name in keys {
-            let (s_u, s_s) = self.counts_of(name);
-            let (o_u, o_s) = other.counts_of(name);
-            out.insert(name.to_string(), (s_u - o_u, s_s - o_s));
+        for item in keys {
+            let (s_u, s_s) = self.counts_of_asset(&item.asset_name);
+            let (o_u, o_s) = other.counts_of_asset(&item.asset_name);
+            out.insert(item.clone(), (s_u - o_u, s_s - o_s));
         }
 
         Inventory(out)
     }
-    pub fn entries(&self) -> impl Iterator<Item = (&String, &(i32, i32))> {
+    pub fn entries(&self) -> impl Iterator<Item = (&Item, &(i32, i32))> {
         self.0.iter()
     }
-    pub fn filter(&self, pat: Option<String>) -> impl Iterator<Item = (&String, &(i32, i32))> {
-        self.0.iter().filter(move |(n, __)| {
-            pat.as_ref()
-                .is_none_or(|p| n.to_lowercase().contains(&p.to_lowercase()))
+    pub fn filter(&self, pat: Option<String>) -> impl Iterator<Item = (&Item, &(i32, i32))> {
+        self.0.iter().filter(move |(item, _)| {
+            pat.as_ref().is_none_or(|p| {
+                item.display_name()
+                    .to_lowercase()
+                    .contains(&p.to_lowercase())
+            })
         })
     }
     pub fn dummy() -> Self {
         let mut items = HashMap::new();
-        items.insert("Mottled Gobi".to_string(), (2, 4));
-        items.insert("Chaapa Plushie".to_string(), (3, 7));
-        items.insert("Standard Arrow".to_string(), (9, 15));
-        items.insert("Sapwood Plank".to_string(), (0, 2));
-        items.insert("Carrot".to_string(), (33, 1));
+        items.insert(Item::new("Mottled Gobi", None), (2, 4));
+        items.insert(Item::new("Chaapa Plushie", None), (3, 7));
+        items.insert(Item::new("Standard Arrow", None), (9, 15));
+        items.insert(Item::new("Sapwood Plank", None), (0, 2));
+        items.insert(Item::new("Carrot", None), (33, 1));
         Self(items)
     }
 }
@@ -112,5 +216,49 @@ mod tests {
         assert_eq!(time_period(18), "Evening");
         assert_eq!(time_period(20), "Evening");
         assert_eq!(time_period(21), "Night");
+    }
+
+    #[test]
+    fn item_display_name_falls_back_to_asset_name() {
+        assert_eq!(Item::new("Bug_Worm", None).display_name(), "Bug_Worm");
+        assert_eq!(
+            Item::new("Bug_Worm", Some("Worm".to_string())).display_name(),
+            "Worm"
+        );
+        assert_eq!(
+            Item::new("Bug_Worm", Some(String::new())).display_name(),
+            "Bug_Worm"
+        );
+    }
+
+    #[test]
+    fn item_identity_uses_asset_name_only() {
+        let with_display = Item::new("Bug_Worm", Some("Worm".to_string()));
+        let without_display = Item::new("Bug_Worm", None);
+        assert_eq!(with_display, without_display);
+
+        let inventory = Inventory::from(HashMap::from([(with_display, (1, 0))]));
+        assert_eq!(inventory.unstarred_count_of_asset("Bug_Worm"), 1);
+    }
+
+    #[test]
+    fn subtract_tracks_by_asset_name_with_display_names() {
+        let before = Inventory::from(HashMap::from([
+            (Item::new("Bug_Worm", Some("Worm".to_string())), (2, 0)),
+            (Item::new("Carrot", Some("Carrot".to_string())), (5, 0)),
+        ]));
+        let after = Inventory::from(HashMap::from([
+            (Item::new("Bug_Worm", Some("Worm".to_string())), (1, 0)),
+            (Item::new("Carrot", Some("Carrot".to_string())), (5, 0)),
+            (
+                Item::new("Fish_AlbinoEel", Some("Albino Eel".to_string())),
+                (1, 0),
+            ),
+        ]));
+
+        let diff = after.subtract(&before);
+        assert_eq!(diff.unstarred_count_of_asset("Bug_Worm"), -1);
+        assert_eq!(diff.unstarred_count_of_asset("Carrot"), 0);
+        assert_eq!(diff.unstarred_count_of_asset("Fish_AlbinoEel"), 1);
     }
 }

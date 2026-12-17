@@ -130,6 +130,7 @@ impl<T: FromRemote> FromRemote for Ptr<T> {
 }
 
 const MAX_ARRAY_LEN: usize = 100_000; // sanity cap against garbage lengths
+const MAX_STRING_LEN: usize = 4096; // sanity cap against garbage FString lengths
 
 pub struct TArray<T> {
     data: usize, // address of element 0 in the game's memory
@@ -215,6 +216,72 @@ impl FromRemote for FName {
         Some(Self {
             index: ctx.p.u32(addr)?,
             number: ctx.p.u32(addr + 4)?,
+        })
+    }
+}
+
+/// Unreal `FString`: a `TArray<wchar_t>`, stored as UTF-16LE on Windows.
+#[derive(Clone, Copy, Default)]
+pub struct FString {
+    data: usize,
+    num: usize,
+}
+
+impl FString {
+    /// Decodes the string, or None when unset/empty.
+    pub fn resolve(&self, ctx: &Ctx) -> Option<String> {
+        if self.data == 0 || self.num == 0 {
+            return None;
+        }
+        let bytes = ctx.p.read_vec(self.data, self.num * 2)?;
+        let mut units: Vec<u16> = bytes
+            .chunks(2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .collect();
+        // FString length includes the null terminator.
+        while units.last() == Some(&0) {
+            units.pop();
+        }
+        (!units.is_empty()).then(|| String::from_utf16_lossy(&units))
+    }
+}
+
+impl FromRemote for FString {
+    const REMOTE_SIZE: usize = 0x10; // { wchar_t* data; int32 num; int32 max }
+
+    fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
+        let num = ctx.p.u32(addr + 8)? as usize;
+        if num > MAX_STRING_LEN {
+            return None;
+        }
+        let data = if num == 0 { 0 } else { ctx.p.ptr(addr)? };
+        Some(Self { data, num })
+    }
+}
+
+/// Unreal `FText`: a pointer to `FTextData`, whose source `FString` lives at +0x20.
+#[derive(Clone, Copy, Default)]
+pub struct FText {
+    data: usize,
+}
+
+impl FText {
+    /// Resolves the source string, or None when the text is unset.
+    pub fn resolve(&self, ctx: &Ctx) -> Option<String> {
+        if self.data == 0 {
+            return None;
+        }
+        FString::from_remote(ctx, self.data + 0x20)?.resolve(ctx)
+    }
+}
+
+impl FromRemote for FText {
+    const REMOTE_SIZE: usize = 0x10; // { FTextData* TextData; padding }
+
+    fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
+        // A null pointer is an unset FText, not a failed read.
+        Some(Self {
+            data: ctx.p.ptr(addr).unwrap_or(0),
         })
     }
 }

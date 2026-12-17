@@ -1,6 +1,6 @@
 use enum_iterator::Sequence;
-use palia::Inventory;
 use palia::event::{Catch, Fishing as FishingEvent, PaliaEvent, Storage as StorageEvent};
+use palia::{Inventory, Item};
 
 use crate::app::MainMenuOption::{Fishing, Storage};
 
@@ -123,17 +123,18 @@ impl Default for StorageState {
 }
 
 impl StorageState {
-    pub fn filtered_items(&self) -> Option<Vec<(&String, &(i32, i32))>> {
+    pub fn filtered_items(&self) -> Option<Vec<(&Item, &(i32, i32))>> {
         let search_string = Some(self.search_string.clone()).filter(|s| !s.is_empty());
         let Some(inventory) = self.inventory.as_ref() else {
             return None;
         };
-        let mut filtered: Vec<(&String, &(i32, i32))> = inventory.filter(search_string).collect();
-        filtered.sort_by(|(n1, (u1, s1)), (n2, (u2, s2))| {
+        let mut filtered: Vec<(&Item, &(i32, i32))> = inventory.filter(search_string).collect();
+        filtered.sort_by(|(i1, (u1, s1)), (i2, (u2, s2))| {
             (u1 + s1)
                 .cmp(&(u2 + s2))
                 .reverse()
-                .then_with(|| n1.as_str().cmp(n2.as_str()))
+                .then_with(|| i1.display_name().cmp(i2.display_name()))
+                .then_with(|| i1.asset_name.cmp(&i2.asset_name))
         });
         Some(filtered)
     }
@@ -271,9 +272,9 @@ mod tests {
     #[test]
     fn equal_totals_sort_by_name() {
         let inventory = Inventory::from(HashMap::from([
-            ("Zucchini".to_string(), (2, 0)),
-            ("Apple".to_string(), (1, 1)),
-            ("Carrot".to_string(), (2, 0)),
+            (Item::new("Zucchini", None), (2, 0)),
+            (Item::new("Apple", None), (1, 1)),
+            (Item::new("Carrot", None), (2, 0)),
         ]));
         let state = StorageState {
             inventory: Some(inventory),
@@ -284,7 +285,7 @@ mod tests {
             .filtered_items()
             .unwrap()
             .iter()
-            .map(|(name, _)| name.as_str())
+            .map(|(item, _)| item.display_name())
             .collect();
 
         assert_eq!(names, ["Apple", "Carrot", "Zucchini"]);
@@ -293,8 +294,8 @@ mod tests {
     #[test]
     fn selection_moves_within_bounds() {
         let inventory = Inventory::from(HashMap::from([
-            ("Apple".to_string(), (2, 0)),
-            ("Carrot".to_string(), (1, 0)),
+            (Item::new("Apple", None), (2, 0)),
+            (Item::new("Carrot", None), (1, 0)),
         ]));
         let mut state = StorageState {
             inventory: Some(inventory),
@@ -314,8 +315,8 @@ mod tests {
     #[test]
     fn selection_clamps_when_filtered_list_shrinks() {
         let inventory = Inventory::from(HashMap::from([
-            ("Apple".to_string(), (2, 0)),
-            ("Carrot".to_string(), (1, 0)),
+            (Item::new("Apple", None), (2, 0)),
+            (Item::new("Carrot", None), (1, 0)),
         ]));
         let mut state = StorageState {
             inventory: Some(inventory),
@@ -350,7 +351,7 @@ mod tests {
         }
 
         let items = (0..60)
-            .map(|i| (format!("Item{i:02}"), (60 - i, 0)))
+            .map(|i| (Item::new(format!("Item{i:02}"), None), (60 - i, 0)))
             .collect::<HashMap<_, _>>();
         let mut app = App {
             sub_menu: Some(SubMenu::Storage(StorageState {
@@ -412,11 +413,32 @@ mod tests {
     }
 
     #[test]
+    fn storage_uses_display_name_for_search() {
+        let inventory = Inventory::from(HashMap::from([(
+            Item::new("Bug_Glow_Worm", Some("Glow Worm".to_string())),
+            (3, 1),
+        )]));
+        let mut state = StorageState {
+            inventory: Some(inventory),
+            ..StorageState::default()
+        };
+
+        let items = state.filtered_items().unwrap();
+        assert_eq!(items[0].0.display_name(), "Glow Worm");
+
+        state.search_string = "glow".to_string();
+        assert_eq!(state.filtered_count(), 1);
+
+        state.search_string = "Bug_".to_string();
+        assert_eq!(state.filtered_count(), 0);
+    }
+
+    #[test]
     fn total_counts_respect_filter() {
         let inventory = Inventory::from(HashMap::from([
-            ("Apple".to_string(), (2, 1)),
-            ("Apricot".to_string(), (3, 4)),
-            ("Carrot".to_string(), (5, 6)),
+            (Item::new("Apple", None), (2, 1)),
+            (Item::new("Apricot", None), (3, 4)),
+            (Item::new("Carrot", None), (5, 6)),
         ]));
         let mut state = StorageState {
             inventory: Some(inventory),
