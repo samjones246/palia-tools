@@ -1,5 +1,7 @@
 use enum_iterator::Sequence;
-use palia::event::{Catch, Fishing as FishingEvent, PaliaEvent, Storage as StorageEvent};
+use palia::event::{
+    Catch, Character, Fishing as FishingEvent, PaliaEvent, Storage as StorageEvent,
+};
 use palia::{Inventory, Item};
 
 use crate::app::MainMenuOption::{Fishing, Storage};
@@ -201,6 +203,7 @@ pub struct App {
     pub selected_menu_index: usize,
     pub storage: Option<Inventory>,
     pub fishing_log: Vec<Catch>,
+    pub character_name: Option<String>,
 }
 
 impl App {
@@ -221,6 +224,9 @@ impl App {
                 if let Some(SubMenu::Fishing(state)) = &mut self.sub_menu {
                     state.push_event(catch);
                 }
+            }
+            PaliaEvent::Character(Character { name }) => {
+                self.character_name = name.filter(|name| !name.is_empty());
             }
         }
     }
@@ -478,6 +484,7 @@ mod tests {
             real_time_ms: 0,
             game_time: (0, 0),
             time_period: None,
+            character_name: None,
             fish_name: Some(name.to_string()),
             is_starred: false,
             water_body_name: None,
@@ -518,6 +525,55 @@ mod tests {
         assert_eq!(state.selected_index, 3);
         assert_eq!(state.offset, 4);
         assert_eq!(state.events[3].fish_name.as_deref(), Some("Oldest"));
+    }
+
+    #[test]
+    fn character_event_updates_title_name() {
+        let mut app = App::new();
+        app.handle_event(PaliaEvent::Character(Character {
+            name: Some("Samjo".to_string()),
+        }));
+        assert_eq!(app.character_name.as_deref(), Some("Samjo"));
+
+        app.handle_event(PaliaEvent::Character(Character { name: None }));
+        assert_eq!(app.character_name, None);
+
+        app.handle_event(PaliaEvent::Character(Character {
+            name: Some(String::new()),
+        }));
+        assert_eq!(app.character_name, None);
+    }
+
+    #[test]
+    fn title_shows_character_name_only_when_resolved() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        fn screen_text(terminal: &Terminal<TestBackend>) -> String {
+            let buffer = terminal.backend().buffer();
+            (0..buffer.area.height)
+                .map(|y| {
+                    (0..buffer.area.width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+
+        let mut app = App {
+            character_name: Some("Samjo".to_string()),
+            ..App::default()
+        };
+        let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(screen.contains("Palia Tools - Samjo"), "{screen}");
+
+        app.character_name = None;
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(screen.contains("Palia Tools"), "{screen}");
+        assert!(!screen.contains("Palia Tools -"), "{screen}");
     }
 
     #[test]

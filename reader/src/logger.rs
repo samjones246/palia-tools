@@ -11,10 +11,11 @@ pub struct CatchEvent {
     pub outcome: String,            // "Success" or "Failure"
     pub fish_asset: Option<String>, // BP_Fish_..._C; None for cancels
     pub is_starred: Option<bool>,
-    pub bait: Option<String>,        // None = no bait detected
-    pub water_body: Option<String>,  // "WaterBody.Default" / "WaterBody.StarQuality"
-    pub game_time: Option<f32>,      // raw 0.0..1.0 day fraction
-    pub time_period: Option<String>, // "Morning" / "Day" / ...
+    pub bait: Option<String>,           // None = no bait detected
+    pub water_body: Option<String>,     // "WaterBody.Default" / "WaterBody.StarQuality"
+    pub game_time: Option<f32>,         // raw 0.0..1.0 day fraction
+    pub time_period: Option<String>,    // "Morning" / "Day" / ...
+    pub character_name: Option<String>, // None when unresolvable
 }
 
 impl CatchEvent {
@@ -75,8 +76,8 @@ impl Logger {
         let mut stmt = self.conn.prepare_cached(
             "INSERT INTO catches (
                 session_id, timestamp_ms, outcome, fish_asset, is_starred, bait,
-                water_body, game_time, time_period
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                water_body, game_time, time_period, character_name
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         )?;
         stmt.execute(params![
             self.session_id,
@@ -88,6 +89,7 @@ impl Logger {
             ev.water_body,
             ev.game_time,
             ev.time_period,
+            ev.character_name,
         ])?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -153,6 +155,15 @@ fn migrate(conn: &Connection) -> Result<()> {
             PRAGMA user_version = 2;
             COMMIT;
             ",
+        )?;
+    }
+    if v < 3 {
+        conn.execute_batch(
+            "BEGIN;
+            ALTER TABLE catches ADD COLUMN character_name TEXT;
+            CREATE INDEX catches_character ON catches(character_name);
+            PRAGMA user_version = 3;
+            COMMIT;",
         )?;
     }
     Ok(())

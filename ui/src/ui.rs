@@ -19,7 +19,15 @@ use crate::app::{
 };
 
 pub fn ui(frame: &mut Frame, app: &mut App) {
-    let title = Line::from(" Palia Tools ".bold());
+    let title = match app
+        .character_name
+        .as_deref()
+        .filter(|name| !name.is_empty())
+    {
+        Some(name) => format!(" Palia Tools - {name} "),
+        None => " Palia Tools ".to_string(),
+    };
+    let title = Line::from(title.bold());
     let unix_seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs());

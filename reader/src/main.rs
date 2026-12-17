@@ -110,6 +110,9 @@ fn run(ctx: &Ctx, events: &EventSender) {
                 if let Some(inv) = player.storage(ctx, &ch, true) {
                     events.send_storage(inv);
                 }
+                // Resent with every storage snapshot so a UI started after the
+                // reader still learns the current character name.
+                events.send_character(ch.character_name.resolve(ctx));
             }
         }
         let duration = (chrono::Local::now().timestamp_micros() - start) as f64 / 1000f64;

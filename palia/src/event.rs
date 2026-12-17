@@ -16,6 +16,14 @@ pub fn ui_addr() -> String {
 pub enum PaliaEvent {
     Fishing(Fishing),
     Storage(Storage),
+    Character(Character),
+}
+
+/// Current player character info. `name` is None while the game does not
+/// expose a resolvable character name (e.g. during loading or character select).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Character {
+    pub name: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -47,6 +55,8 @@ pub struct Catch {
     pub real_time_ms: i64,
     pub game_time: (u32, u32),
     pub time_period: Option<String>,
+    /// In-game character name; None when it could not be resolved.
+    pub character_name: Option<String>,
     /// Display name when available, otherwise the asset name.
     pub fish_name: Option<String>,
     pub is_starred: bool,
@@ -142,11 +152,33 @@ mod tests {
     }
 
     #[test]
+    fn character_event_wire_shape() {
+        let ev = PaliaEvent::Character(Character {
+            name: Some("Samjo".to_string()),
+        });
+        let json = serde_json::to_string(&ev).unwrap();
+        assert_eq!(json, r#"{"Character":{"name":"Samjo"}}"#);
+        match serde_json::from_str::<PaliaEvent>(&json).unwrap() {
+            PaliaEvent::Character(character) => {
+                assert_eq!(character.name.as_deref(), Some("Samjo"));
+            }
+            _ => panic!("unexpected event"),
+        }
+
+        let cleared = PaliaEvent::Character(Character { name: None });
+        assert_eq!(
+            serde_json::to_string(&cleared).unwrap(),
+            r#"{"Character":{"name":null}}"#
+        );
+    }
+
+    #[test]
     fn catch_describe_matches_reader_output() {
         let catch = Catch {
             real_time_ms: 0,
             game_time: (6, 5),
             time_period: Some("Morning".to_string()),
+            character_name: Some("Samjo".to_string()),
             fish_name: Some("Carp".to_string()),
             is_starred: true,
             water_body_name: Some("WaterBody.Default".to_string()),
@@ -174,6 +206,7 @@ mod tests {
             real_time_ms: 123,
             game_time: (7, 30),
             time_period: None,
+            character_name: None,
             fish_name: None,
             is_starred: false,
             water_body_name: None,
@@ -185,7 +218,7 @@ mod tests {
         let json = serde_json::to_string(&ev).unwrap();
         assert_eq!(
             json,
-            r#"{"Fishing":{"Catch":{"real_time_ms":123,"game_time":[7,30],"time_period":null,"fish_name":null,"is_starred":false,"water_body_name":null,"bait":null,"is_success":false,"extra_loot":[]}}}"#
+            r#"{"Fishing":{"Catch":{"real_time_ms":123,"game_time":[7,30],"time_period":null,"character_name":null,"fish_name":null,"is_starred":false,"water_body_name":null,"bait":null,"is_success":false,"extra_loot":[]}}}"#
         );
         let _: PaliaEvent = serde_json::from_str(&json).unwrap();
     }

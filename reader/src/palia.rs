@@ -1,7 +1,7 @@
 use num_enum::TryFromPrimitive;
 
 use crate::{
-    remote::{FName, FText, Ptr, SoftPtr, TArray, WeakPtr},
+    remote::{FName, FString, FText, Ptr, SoftPtr, TArray, WeakPtr},
     remote_enum, remote_struct, uobject,
 };
 
@@ -77,6 +77,7 @@ remote_struct! {
 remote_struct! {
     /** class AValeriaCharacter */
     pub struct AValeriaCharacter [size = 0x1F40] {
+        0x0500 => pub character_name: FString,
         0x0A10 => pub fishing: Ptr<UFishingComponent>,
         0x09D8 => pub inventory: Ptr<UInventoryComponent>,
         0x09E0 => pub storage: Ptr<UStorageComponent>,

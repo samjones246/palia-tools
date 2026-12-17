@@ -8,7 +8,7 @@ use std::{
 
 use palia::{
     Inventory,
-    event::{Catch, Fishing, PaliaEvent},
+    event::{Catch, Character, Fishing, PaliaEvent},
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(250);
@@ -40,6 +40,10 @@ impl EventSender {
 
     pub fn send_catch(&self, catch: Catch) {
         let _ = self.tx.send(PaliaEvent::Fishing(Fishing::Catch(catch)));
+    }
+
+    pub fn send_character(&self, name: Option<String>) {
+        let _ = self.tx.send(PaliaEvent::Character(Character { name }));
     }
 }
 

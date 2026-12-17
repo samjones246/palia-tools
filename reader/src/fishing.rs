@@ -146,6 +146,7 @@ impl FishingState {
                     })
                     .collect();
                 let (game_time, time_period) = world.current_time(ctx).unzip();
+                let character_name = ch.character_name.resolve(ctx);
                 let ev = CatchEvent {
                     timestamp_ms: CatchEvent::now_ms(),
                     outcome: format!("{:?}", self.result.unwrap()),
@@ -156,11 +157,13 @@ impl FishingState {
                     water_body: cache.water_body_config_asset.clone(),
                     game_time,
                     time_period: time_period.as_ref().map(|p| format!("{p:?}")),
+                    character_name: character_name.clone(),
                 };
                 let wire_catch = WireCatch {
                     real_time_ms: ev.timestamp_ms,
                     game_time: palia::game_clock(ev.game_time.unwrap_or_default()),
                     time_period: ev.time_period.clone(),
+                    character_name,
                     fish_name: caught_fish
                         .map(|item| item.display_name().to_string())
                         .or_else(|| self.fish_blueprint.clone()),
