@@ -1,4 +1,5 @@
 use enum_iterator::all;
+use palia::{game_clock_from_unix, time_period};
 use ratatui::{
     Frame,
     buffer::Buffer,
@@ -19,6 +20,11 @@ use crate::app::{
 
 pub fn ui(frame: &mut Frame, app: &mut App) {
     let title = Line::from(" Palia Tools ".bold());
+    let unix_seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_secs());
+    let (hour, minute) = game_clock_from_unix(unix_seconds);
+    let clock = Line::from(format!(" {hour:02}:{minute:02} - {} ", time_period(hour)).bold());
 
     let instructions = Line::from(vec![
         " Navigate ".into(),
@@ -31,6 +37,7 @@ pub fn ui(frame: &mut Frame, app: &mut App) {
 
     let mut block = Block::bordered()
         .title(title.centered())
+        .title(clock.right_aligned())
         .title_bottom(instructions.centered())
         .border_set(border::THICK)
         .padding(Padding::uniform(1));

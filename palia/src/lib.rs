@@ -9,6 +9,23 @@ pub fn game_clock(t: f32) -> (u32, u32) {
     (minutes / 60, minutes % 60)
 }
 
+/// Converts a real Unix timestamp to Palia time.
+///
+/// Each real hour is one full in-game day, so `HH:00` real time is `00:00`
+/// game time.
+pub fn game_clock_from_unix(seconds: u64) -> (u32, u32) {
+    game_clock((seconds % 3600) as f32 / 3600.0)
+}
+
+pub fn time_period(hour: u32) -> &'static str {
+    match hour {
+        3..=5 => "Morning",
+        6..=17 => "Day",
+        18..=20 => "Evening",
+        _ => "Night",
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Inventory(HashMap<String, (i32, i32)>);
 
@@ -67,5 +84,33 @@ impl Inventory {
         items.insert("Sapwood Plank".to_string(), (0, 2));
         items.insert("Carrot".to_string(), (33, 1));
         Self(items)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_hour_maps_to_full_game_day() {
+        assert_eq!(game_clock_from_unix(0), (0, 0));
+        assert_eq!(game_clock_from_unix(450), (3, 0));
+        assert_eq!(game_clock_from_unix(900), (6, 0));
+        assert_eq!(game_clock_from_unix(1800), (12, 0));
+        assert_eq!(game_clock_from_unix(2700), (18, 0));
+        assert_eq!(game_clock_from_unix(3150), (21, 0));
+        assert_eq!(game_clock_from_unix(3599), (23, 59));
+    }
+
+    #[test]
+    fn time_period_boundaries() {
+        assert_eq!(time_period(2), "Night");
+        assert_eq!(time_period(3), "Morning");
+        assert_eq!(time_period(5), "Morning");
+        assert_eq!(time_period(6), "Day");
+        assert_eq!(time_period(17), "Day");
+        assert_eq!(time_period(18), "Evening");
+        assert_eq!(time_period(20), "Evening");
+        assert_eq!(time_period(21), "Night");
     }
 }
