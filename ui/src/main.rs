@@ -9,12 +9,14 @@ use std::time::Duration;
 use crate::app::{App, SubMenu};
 
 pub mod app;
+pub mod cache;
 pub mod net;
 pub mod ui;
 
 fn main() -> color_eyre::Result<()> {
     color_eyre::install()?;
     let mut app = App::new();
+    app.enable_cache(cache::default_path());
     let (tx, rx) = mpsc::channel();
     net::spawn(tx)?;
     ratatui::run(|terminal| run_app(terminal, &mut app, &rx))

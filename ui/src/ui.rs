@@ -56,10 +56,11 @@ pub fn ui(frame: &mut Frame, app: &mut App) {
 
     let area = block.inner(frame.area());
     let buf = frame.buffer_mut();
+    let storage_is_cached = app.storage_is_cached;
     match &mut app.sub_menu {
         None => main_menu(area, buf, app),
         Some(Fishing(state)) => fishing(area, buf, state),
-        Some(Storage(state)) => storage(area, buf, state),
+        Some(Storage(state)) => storage(area, buf, state, storage_is_cached),
     }
 
     frame.render_widget(block, frame.area());
@@ -128,7 +129,7 @@ fn fishing(area: Rect, buf: &mut Buffer, state: &mut FishingState) {
     }
 }
 
-fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState) {
+fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState, cached: bool) {
     let title = Line::from(if state.search_string.is_empty() {
         " type to filter ".italic().gray()
     } else {
@@ -158,7 +159,11 @@ fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState) {
     let progress = format!(" {start}-{end} of {len} ");
     let (unstarred, starred) = state.total_counts();
     let total = unstarred + starred;
-    let counts_title = format!(" Total: {total} (Unstarred: {unstarred} | Starred: {starred}) ");
+    let counts_title = if cached {
+        format!(" Cached | Total: {total} (Unstarred: {unstarred} | Starred: {starred}) ")
+    } else {
+        format!(" Total: {total} (Unstarred: {unstarred} | Starred: {starred}) ")
+    };
     let block = Block::bordered()
         .title(title.left_aligned())
         .title(Line::from(counts_title).right_aligned())

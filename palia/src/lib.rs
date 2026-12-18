@@ -69,7 +69,7 @@ impl std::borrow::Borrow<str> for Item {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inventory(HashMap<Item, (i32, i32)>);
 
 #[derive(Serialize)]
@@ -171,6 +171,25 @@ impl Inventory {
     pub fn entries(&self) -> impl Iterator<Item = (&Item, &(i32, i32))> {
         self.0.iter()
     }
+    /// Compares items and counts, including display metadata. `PartialEq` only
+    /// compares item identity (asset name) and counts.
+    pub fn same_contents(&self, other: &Self) -> bool {
+        if self.0.len() != other.0.len() {
+            return false;
+        }
+        let other_by_asset: HashMap<&str, (&Item, &(i32, i32))> = other
+            .0
+            .iter()
+            .map(|(item, counts)| (item.asset_name.as_str(), (item, counts)))
+            .collect();
+        self.0.iter().all(|(item, counts)| {
+            other_by_asset.get(item.asset_name.as_str()).is_some_and(
+                |(other_item, other_counts)| {
+                    item.display_name == other_item.display_name && counts == *other_counts
+                },
+            )
+        })
+    }
     pub fn filter(&self, pat: Option<String>) -> impl Iterator<Item = (&Item, &(i32, i32))> {
         self.0.iter().filter(move |(item, _)| {
             pat.as_ref().is_none_or(|p| {
@@ -239,6 +258,20 @@ mod tests {
 
         let inventory = Inventory::from(HashMap::from([(with_display, (1, 0))]));
         assert_eq!(inventory.unstarred_count_of_asset("Bug_Worm"), 1);
+    }
+
+    #[test]
+    fn same_contents_includes_display_metadata() {
+        let with_display = Inventory::from(HashMap::from([(
+            Item::new("Bug_Worm", Some("Worm".to_string())),
+            (1, 0),
+        )]));
+        let without_display =
+            Inventory::from(HashMap::from([(Item::new("Bug_Worm", None), (1, 0))]));
+
+        assert_eq!(with_display, without_display);
+        assert!(!with_display.same_contents(&without_display));
+        assert!(with_display.same_contents(&with_display.clone()));
     }
 
     #[test]

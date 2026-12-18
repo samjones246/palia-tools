@@ -6,3 +6,4 @@
 /wine-env.sh
 *.log
 *.db
+/palia-storage-cache.json

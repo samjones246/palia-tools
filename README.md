@@ -18,7 +18,8 @@ CREATE TABLE catches (
     bait         TEXT,
     water_body   TEXT,
     game_time    REAL,
-    time_period  TEXT
+    time_period  TEXT,
+    character_name TEXT
 );
 CREATE TABLE extra_loot (
     id           INTEGER PRIMARY KEY,
@@ -29,6 +30,8 @@ CREATE TABLE extra_loot (
     quantity     INTEGER NOT NULL
 );
 ```
+
+- **Storage browser** - Search and count items in primary storage. The last snapshot is cached in `./palia-storage-cache.json` (override with `PALIA_CACHE_PATH`), so storage can still be searched while the game is closed.
 
 ## Usage
 

@@ -3,8 +3,10 @@ use palia::event::{
     Catch, Character, Fishing as FishingEvent, PaliaEvent, Storage as StorageEvent,
 };
 use palia::{Inventory, Item};
+use std::path::Path;
 
 use crate::app::MainMenuOption::{Fishing, Storage};
+use crate::cache::StorageCacheWriter;
 
 #[derive(Debug, Clone)]
 pub enum SubMenu {
@@ -202,22 +204,53 @@ pub struct App {
     pub sub_menu: Option<SubMenu>,
     pub selected_menu_index: usize,
     pub storage: Option<Inventory>,
+    pub storage_is_cached: bool,
     pub fishing_log: Vec<Catch>,
     pub character_name: Option<String>,
+    cache: Option<StorageCacheWriter>,
 }
 
 impl App {
     pub fn new() -> Self {
         App::default()
     }
+
+    /// Loads the last storage snapshot from `path` and keeps the cache updated
+    /// as live reader events arrive.
+    pub fn enable_cache(&mut self, path: impl AsRef<Path>) {
+        let writer = StorageCacheWriter::new(path);
+        if self.storage.is_none()
+            && let Some(cached) = writer.cached()
+        {
+            self.storage = Some(cached.inventory.clone());
+            if self.character_name.is_none() {
+                self.character_name = cached.character_name.clone();
+            }
+            self.storage_is_cached = true;
+        }
+        self.cache = Some(writer);
+    }
+
+    fn persist_cache(&mut self) {
+        let Some(cache) = self.cache.as_mut() else {
+            return;
+        };
+        let Some(inventory) = self.storage.as_ref() else {
+            return;
+        };
+        let _ = cache.save(self.character_name.as_deref(), inventory);
+    }
+
     pub fn handle_event(&mut self, ev: PaliaEvent) {
         match ev {
             PaliaEvent::Storage(StorageEvent::Update(inv)) => {
+                self.storage_is_cached = false;
                 if let Some(SubMenu::Storage(state)) = &mut self.sub_menu {
                     state.inventory = Some(inv.clone());
                     state.clamp_selection();
                 }
                 self.storage = Some(inv);
+                self.persist_cache();
             }
             PaliaEvent::Fishing(FishingEvent::Catch(catch)) => {
                 self.fishing_log.insert(0, catch.clone());
@@ -227,6 +260,7 @@ impl App {
             }
             PaliaEvent::Character(Character { name }) => {
                 self.character_name = name.filter(|name| !name.is_empty());
+                self.persist_cache();
             }
         }
     }
@@ -272,8 +306,18 @@ impl App {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
+
+    fn temp_cache_path(name: &str) -> std::path::PathBuf {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("palia-{name}-{}-{unique}.json", std::process::id()))
+    }
 
     #[test]
     fn equal_totals_sort_by_name() {
@@ -574,6 +618,72 @@ mod tests {
         let screen = screen_text(&terminal);
         assert!(screen.contains("Palia Tools"), "{screen}");
         assert!(!screen.contains("Palia Tools -"), "{screen}");
+    }
+
+    #[test]
+    fn storage_events_persist_and_reload_cache() {
+        let path = temp_cache_path("app-cache");
+        let inventory = Inventory::from(HashMap::from([(
+            Item::new("Carrot", Some("Carrot".to_string())),
+            (2, 1),
+        )]));
+
+        let mut app = App::new();
+        app.enable_cache(&path);
+        assert!(!app.storage_is_cached);
+        app.handle_event(PaliaEvent::Storage(StorageEvent::Update(inventory.clone())));
+        app.handle_event(PaliaEvent::Character(Character {
+            name: Some("Samjo".to_string()),
+        }));
+        assert!(!app.storage_is_cached);
+
+        let mut reloaded = App::new();
+        reloaded.enable_cache(&path);
+        assert!(reloaded.storage_is_cached);
+        assert_eq!(reloaded.storage.as_ref(), Some(&inventory));
+        assert_eq!(reloaded.character_name.as_deref(), Some("Samjo"));
+        fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn storage_view_labels_cached_snapshot() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        fn screen_text(terminal: &Terminal<TestBackend>) -> String {
+            let buffer = terminal.backend().buffer();
+            (0..buffer.area.height)
+                .map(|y| {
+                    (0..buffer.area.width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+
+        let inventory = Inventory::from(HashMap::from([(
+            Item::new("Carrot", Some("Carrot".to_string())),
+            (2, 1),
+        )]));
+        let mut app = App {
+            sub_menu: Some(SubMenu::Storage(StorageState {
+                inventory: Some(inventory),
+                ..StorageState::default()
+            })),
+            storage_is_cached: true,
+            ..App::default()
+        };
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(screen.contains("Cached | Total: 3"), "{screen}");
+
+        app.storage_is_cached = false;
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(!screen.contains("Cached"), "{screen}");
+        assert!(screen.contains("Total: 3"), "{screen}");
     }
 
     #[test]
