@@ -164,10 +164,15 @@ fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState, cached: bool)
     } else {
         format!(" Total: {total} (Unstarred: {unstarred} | Starred: {starred}) ")
     };
+    let export_title = match &state.export_status {
+        Some(status) => Line::from(status.clone()),
+        None => Line::from(" <Ctrl-E> export ".gray()),
+    };
     let block = Block::bordered()
         .title(title.left_aligned())
         .title(Line::from(counts_title).right_aligned())
-        .title_bottom(Line::from(progress).right_aligned());
+        .title_bottom(Line::from(progress).right_aligned())
+        .title_bottom(export_title.left_aligned());
 
     let selected = (!filtered.is_empty()).then_some(state.selected_index);
     let items = filtered

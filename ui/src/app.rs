@@ -113,6 +113,7 @@ pub struct StorageState {
     pub inventory: Option<Inventory>,
     pub selected_index: usize,
     pub offset: usize,
+    pub export_status: Option<String>,
 }
 
 impl Default for StorageState {
@@ -122,6 +123,7 @@ impl Default for StorageState {
             inventory: None,
             selected_index: 0,
             offset: 0,
+            export_status: None,
         }
     }
 }
@@ -684,6 +686,50 @@ mod tests {
         let screen = screen_text(&terminal);
         assert!(!screen.contains("Cached"), "{screen}");
         assert!(screen.contains("Total: 3"), "{screen}");
+    }
+
+    #[test]
+    fn storage_view_shows_export_hint_and_status() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        fn screen_text(terminal: &Terminal<TestBackend>) -> String {
+            let buffer = terminal.backend().buffer();
+            (0..buffer.area.height)
+                .map(|y| {
+                    (0..buffer.area.width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+
+        let inventory = Inventory::from(HashMap::from([(
+            Item::new("Carrot", Some("Carrot".to_string())),
+            (2, 1),
+        )]));
+        let mut app = App {
+            sub_menu: Some(SubMenu::Storage(StorageState {
+                inventory: Some(inventory),
+                ..StorageState::default()
+            })),
+            ..App::default()
+        };
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(screen.contains("<Ctrl-E> export"), "{screen}");
+
+        if let Some(SubMenu::Storage(state)) = &mut app.sub_menu {
+            state.export_status = Some(" Exported 2 items to storage.csv ".to_string());
+        }
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(
+            screen.contains("Exported 2 items to storage.csv"),
+            "{screen}"
+        );
     }
 
     #[test]

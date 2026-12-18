@@ -31,7 +31,7 @@ CREATE TABLE extra_loot (
 );
 ```
 
-- **Storage browser** - Search and count items in primary storage. The last snapshot is cached in `./palia-storage-cache.json` (override with `PALIA_CACHE_PATH`), so storage can still be searched while the game is closed.
+- **Storage browser** - Search and count items in primary storage, and export the full contents to a timestamped CSV with `Ctrl-E`. The last snapshot is cached in `./palia-storage-cache.json` (override with `PALIA_CACHE_PATH`), so storage can still be searched while the game is closed.
 
 ## Usage
 

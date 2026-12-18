@@ -7,3 +7,5 @@
 *.log
 *.db
 /palia-storage-cache.json
+storage*.csv
+wishlist.md

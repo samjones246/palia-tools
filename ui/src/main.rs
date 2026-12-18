@@ -10,6 +10,7 @@ use crate::app::{App, SubMenu};
 
 pub mod app;
 pub mod cache;
+pub mod export;
 pub mod net;
 pub mod ui;
 
@@ -123,42 +124,66 @@ where
             continue;
         };
         match ev {
-            Event::Key(e) if e.is_press() => match &mut app.sub_menu {
-                None => match e.code {
-                    KeyCode::Up => app.cursor_up(),
-                    KeyCode::Down => app.cursor_down(),
-                    KeyCode::Enter => app.navigate_to_selection(),
-                    KeyCode::Char('q') => return Ok(()),
-                    _ => {}
-                },
-                Some(SubMenu::Fishing(state)) => match e.code {
-                    KeyCode::Up => state.cursor_up(),
-                    KeyCode::Down => state.cursor_down(),
-                    KeyCode::Esc => app.navigate_up(),
-                    _ => {}
-                },
-                Some(SubMenu::Storage(state)) => match e.code {
-                    KeyCode::Up => state.cursor_up(),
-                    KeyCode::Down => state.cursor_down(),
-                    KeyCode::Backspace => {
-                        state.search_string.pop();
-                        state.clamp_selection();
-                    }
-                    KeyCode::Char(c) => {
-                        state.search_string.push(c);
-                        state.clamp_selection();
-                    }
-                    KeyCode::Esc => {
-                        if state.search_string.is_empty() {
-                            app.navigate_up();
+            Event::Key(e) if e.is_press() => {
+                let character_name = app.character_name.clone();
+                match &mut app.sub_menu {
+                    None => match e.code {
+                        KeyCode::Up => app.cursor_up(),
+                        KeyCode::Down => app.cursor_down(),
+                        KeyCode::Enter => app.navigate_to_selection(),
+                        KeyCode::Char('q') => return Ok(()),
+                        _ => {}
+                    },
+                    Some(SubMenu::Fishing(state)) => match e.code {
+                        KeyCode::Up => state.cursor_up(),
+                        KeyCode::Down => state.cursor_down(),
+                        KeyCode::Esc => app.navigate_up(),
+                        _ => {}
+                    },
+                    Some(SubMenu::Storage(state)) => {
+                        let export = e.modifiers.contains(KeyModifiers::CONTROL)
+                            && matches!(e.code, KeyCode::Char('e' | 'E'));
+                        if export {
+                            state.export_status = Some(match state.inventory.as_ref() {
+                                None => " No storage data to export ".to_string(),
+                                Some(inventory) => {
+                                    match export::export_storage(
+                                        inventory,
+                                        character_name.as_deref(),
+                                    ) {
+                                        Ok((path, rows)) => {
+                                            format!(" Exported {rows} items to {} ", path.display())
+                                        }
+                                        Err(err) => format!(" Export failed: {err} "),
+                                    }
+                                }
+                            });
                         } else {
-                            state.search_string = String::new();
-                            state.clamp_selection();
+                            match e.code {
+                                KeyCode::Up => state.cursor_up(),
+                                KeyCode::Down => state.cursor_down(),
+                                KeyCode::Backspace => {
+                                    state.search_string.pop();
+                                    state.clamp_selection();
+                                }
+                                KeyCode::Char(c) => {
+                                    state.search_string.push(c);
+                                    state.clamp_selection();
+                                }
+                                KeyCode::Esc => {
+                                    if state.search_string.is_empty() {
+                                        app.navigate_up();
+                                    } else {
+                                        state.search_string = String::new();
+                                        state.clamp_selection();
+                                    }
+                                }
+                                _ => {}
+                            }
                         }
                     }
-                    _ => {}
-                },
-            },
+                }
+            }
             _ => {}
         }
     }
