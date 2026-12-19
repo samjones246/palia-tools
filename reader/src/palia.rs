@@ -88,6 +88,7 @@ remote_struct! {
     /** class UStorageComponent */
     pub struct UStorageComponent [size = 0x0298] {
         0x0148 => pub primary_storage: FStoragePool,
+        0x01B0 => pub lockbox_storage: FStoragePool,
     }
 }
 

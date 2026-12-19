@@ -2,7 +2,8 @@ use enum_iterator::Sequence;
 use palia::event::{
     Catch, Character, Fishing as FishingEvent, PaliaEvent, Storage as StorageEvent,
 };
-use palia::{Inventory, Item};
+use palia::{Inventory, InventoryKind, Item};
+use std::collections::HashMap;
 use std::path::Path;
 
 use crate::app::MainMenuOption::{Fishing, Storage};
@@ -110,8 +111,9 @@ impl FishingState {
 #[derive(Debug, Clone)]
 pub struct StorageState {
     pub search_string: String,
-    pub inventory: Option<Inventory>,
+    pub inventories: HashMap<InventoryKind, Inventory>,
     pub selected_index: usize,
+    pub selected_tab: StorageTab,
     pub offset: usize,
     pub export_status: Option<String>,
 }
@@ -120,21 +122,89 @@ impl Default for StorageState {
     fn default() -> Self {
         Self {
             search_string: Default::default(),
-            inventory: None,
+            inventories: HashMap::new(),
             selected_index: 0,
+            selected_tab: StorageTab::Primary,
             offset: 0,
             export_status: None,
         }
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StorageTab {
+    All,
+    Primary,
+    Lockbox,
+    Bags,
+}
+
+impl StorageTab {
+    pub fn entries() -> Vec<Self> {
+        vec![Self::All, Self::Primary, Self::Lockbox, Self::Bags]
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            StorageTab::All => "All",
+            StorageTab::Primary => "Primary",
+            StorageTab::Lockbox => "Lockbox",
+            StorageTab::Bags => "Bags",
+        }
+    }
+
+    fn prev(&self) -> Option<StorageTab> {
+        match self {
+            StorageTab::All => None,
+            StorageTab::Primary => Some(StorageTab::All),
+            StorageTab::Lockbox => Some(StorageTab::Primary),
+            StorageTab::Bags => Some(StorageTab::Lockbox),
+        }
+    }
+
+    fn next(&self) -> Option<StorageTab> {
+        match self {
+            StorageTab::All => Some(StorageTab::Primary),
+            StorageTab::Primary => Some(StorageTab::Lockbox),
+            StorageTab::Lockbox => Some(StorageTab::Bags),
+            StorageTab::Bags => None,
+        }
+    }
+}
+
 impl StorageState {
-    pub fn filtered_items(&self) -> Option<Vec<(&Item, &(i32, i32))>> {
+    pub fn selected_inventory(&self) -> Option<Inventory> {
+        match self.selected_tab {
+            StorageTab::All => {
+                let mut out = Inventory::from(HashMap::new());
+                for (_, inv) in &self.inventories {
+                    out = out.union(inv)
+                }
+                Some(out)
+            }
+            StorageTab::Primary => self
+                .inventories
+                .get(&InventoryKind::PrimaryStorage)
+                .cloned(),
+            StorageTab::Lockbox => self
+                .inventories
+                .get(&InventoryKind::LockboxStorage)
+                .cloned(),
+            StorageTab::Bags => self
+                .inventories
+                .get(&InventoryKind::PlayerInventory)
+                .cloned(),
+        }
+    }
+    pub fn filtered_items(&self) -> Option<Vec<(Item, (i32, i32))>> {
         let search_string = Some(self.search_string.clone()).filter(|s| !s.is_empty());
-        let Some(inventory) = self.inventory.as_ref() else {
+        let Some(inventory) = self.selected_inventory() else {
             return None;
         };
-        let mut filtered: Vec<(&Item, &(i32, i32))> = inventory.filter(search_string).collect();
+        let mut filtered: Vec<(Item, (i32, i32))> = inventory
+            .filter(search_string)
+            .map(|(i, cs)| (i.clone(), *cs))
+            .collect();
         filtered.sort_by(|(i1, (u1, s1)), (i2, (u2, s2))| {
             (u1 + s1)
                 .cmp(&(u2 + s2))
@@ -145,15 +215,20 @@ impl StorageState {
         Some(filtered)
     }
 
+    /// Returns a tuple of total unstarred and stared items counts in the selected inventory, respecting the filter string
     pub fn total_counts(&self) -> (i32, i32) {
-        let search_string = Some(self.search_string.clone()).filter(|s| !s.is_empty());
-        self.inventory.as_ref().map_or((0, 0), |inventory| {
+        self.filtered_items().map_or((0, 0), |inventory| {
             inventory
-                .filter(search_string)
-                .fold((0, 0), |(unstarred, starred), (_, &(u, s))| {
+                .into_iter()
+                .fold((0, 0), |(unstarred, starred), (_, (u, s))| {
                     (unstarred + u, starred + s)
                 })
         })
+    }
+
+    /// Returns the number of different items in the selected inventory, respecting the filter string
+    pub fn filtered_count(&self) -> usize {
+        self.filtered_items().map_or(0, |i| i.len())
     }
 
     /// Clamps the viewport offset and scrolls just enough to keep the selection visible.
@@ -172,13 +247,6 @@ impl StorageState {
         self.offset
     }
 
-    pub fn filtered_count(&self) -> usize {
-        let search_string = Some(self.search_string.clone()).filter(|s| !s.is_empty());
-        self.inventory
-            .as_ref()
-            .map_or(0, |inventory| inventory.filter(search_string).count())
-    }
-
     pub fn cursor_up(&mut self) {
         self.selected_index = self.selected_index.saturating_sub(1);
     }
@@ -189,6 +257,18 @@ impl StorageState {
             .selected_index
             .saturating_add(1)
             .min(len.saturating_sub(1));
+    }
+
+    pub fn prev_tab(&mut self) {
+        if let Some(tab) = self.selected_tab.prev() {
+            self.selected_tab = tab
+        }
+    }
+
+    pub fn next_tab(&mut self) {
+        if let Some(tab) = self.selected_tab.next() {
+            self.selected_tab = tab
+        }
     }
 
     /// Keeps the selection pointing at a real item in the currently filtered list.
@@ -205,7 +285,7 @@ impl StorageState {
 pub struct App {
     pub sub_menu: Option<SubMenu>,
     pub selected_menu_index: usize,
-    pub storage: Option<Inventory>,
+    pub inventories: HashMap<InventoryKind, Inventory>,
     pub storage_is_cached: bool,
     pub fishing_log: Vec<Catch>,
     pub character_name: Option<String>,
@@ -221,10 +301,10 @@ impl App {
     /// as live reader events arrive.
     pub fn enable_cache(&mut self, path: impl AsRef<Path>) {
         let writer = StorageCacheWriter::new(path);
-        if self.storage.is_none()
+        if self.inventories.is_empty()
             && let Some(cached) = writer.cached()
         {
-            self.storage = Some(cached.inventory.clone());
+            self.inventories = cached.inventories.clone();
             if self.character_name.is_none() {
                 self.character_name = cached.character_name.clone();
             }
@@ -237,21 +317,21 @@ impl App {
         let Some(cache) = self.cache.as_mut() else {
             return;
         };
-        let Some(inventory) = self.storage.as_ref() else {
+        if self.inventories.is_empty() {
             return;
-        };
-        let _ = cache.save(self.character_name.as_deref(), inventory);
+        }
+        let _ = cache.save(self.character_name.as_deref(), &self.inventories);
     }
 
     pub fn handle_event(&mut self, ev: PaliaEvent) {
         match ev {
-            PaliaEvent::Storage(StorageEvent::Update(inv)) => {
+            PaliaEvent::Storage(StorageEvent::Update(kind, inv)) => {
                 self.storage_is_cached = false;
+                self.inventories.insert(kind, inv.clone());
                 if let Some(SubMenu::Storage(state)) = &mut self.sub_menu {
-                    state.inventory = Some(inv.clone());
+                    state.inventories.insert(kind, inv);
                     state.clamp_selection();
                 }
-                self.storage = Some(inv);
                 self.persist_cache();
             }
             PaliaEvent::Fishing(FishingEvent::Catch(catch)) => {
@@ -298,7 +378,7 @@ impl App {
                 ..FishingState::default()
             }),
             Storage => SubMenu::Storage(StorageState {
-                inventory: self.storage.clone(),
+                inventories: self.inventories.clone(),
                 ..StorageState::default()
             }),
         }
@@ -310,6 +390,8 @@ mod tests {
     use std::collections::HashMap;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    use palia::InventoryKind;
 
     use super::*;
 
@@ -328,19 +410,27 @@ mod tests {
             (Item::new("Apple", None), (1, 1)),
             (Item::new("Carrot", None), (2, 0)),
         ]));
+        let inventories = HashMap::from([(InventoryKind::PrimaryStorage, inventory)]);
         let state = StorageState {
-            inventory: Some(inventory),
+            inventories,
             ..StorageState::default()
         };
 
-        let names: Vec<&str> = state
+        let names: Vec<String> = state
             .filtered_items()
             .unwrap()
-            .iter()
-            .map(|(item, _)| item.display_name())
+            .into_iter()
+            .map(|(item, _)| item.display_name().to_string())
             .collect();
 
-        assert_eq!(names, ["Apple", "Carrot", "Zucchini"]);
+        assert_eq!(
+            names.as_ref(),
+            [
+                String::from("Apple"),
+                String::from("Carrot"),
+                String::from("Zucchini")
+            ]
+        );
     }
 
     #[test]
@@ -349,8 +439,9 @@ mod tests {
             (Item::new("Apple", None), (2, 0)),
             (Item::new("Carrot", None), (1, 0)),
         ]));
+        let inventories = HashMap::from([(InventoryKind::PrimaryStorage, inventory)]);
         let mut state = StorageState {
-            inventory: Some(inventory),
+            inventories,
             ..StorageState::default()
         };
 
@@ -370,8 +461,9 @@ mod tests {
             (Item::new("Apple", None), (2, 0)),
             (Item::new("Carrot", None), (1, 0)),
         ]));
+        let inventories = HashMap::from([(InventoryKind::PrimaryStorage, inventory)]);
         let mut state = StorageState {
-            inventory: Some(inventory),
+            inventories,
             ..StorageState::default()
         };
         state.cursor_down();
@@ -405,9 +497,11 @@ mod tests {
         let items = (0..60)
             .map(|i| (Item::new(format!("Item{i:02}"), None), (60 - i, 0)))
             .collect::<HashMap<_, _>>();
+        let inventory = Inventory::from(items);
+        let inventories = HashMap::from([(InventoryKind::PrimaryStorage, inventory)]);
         let mut app = App {
             sub_menu: Some(SubMenu::Storage(StorageState {
-                inventory: Some(Inventory::from(items)),
+                inventories,
                 selected_index: 59,
                 ..StorageState::default()
             })),
@@ -470,8 +564,9 @@ mod tests {
             Item::new("Bug_Glow_Worm", Some("Glow Worm".to_string())),
             (3, 1),
         )]));
+        let inventories = HashMap::from([(InventoryKind::PrimaryStorage, inventory)]);
         let mut state = StorageState {
-            inventory: Some(inventory),
+            inventories,
             ..StorageState::default()
         };
 
@@ -492,8 +587,9 @@ mod tests {
             (Item::new("Apricot", None), (3, 4)),
             (Item::new("Carrot", None), (5, 6)),
         ]));
+        let inventories = HashMap::from([(InventoryKind::PrimaryStorage, inventory)]);
         let mut state = StorageState {
-            inventory: Some(inventory),
+            inventories,
             ..StorageState::default()
         };
 
@@ -623,17 +719,34 @@ mod tests {
     }
 
     #[test]
-    fn storage_events_persist_and_reload_cache() {
+    fn storage_events_persist_and_reload_every_inventory_kind() {
         let path = temp_cache_path("app-cache");
-        let inventory = Inventory::from(HashMap::from([(
+        let primary = Inventory::from(HashMap::from([(
             Item::new("Carrot", Some("Carrot".to_string())),
             (2, 1),
+        )]));
+        let lockbox = Inventory::from(HashMap::from([(
+            Item::new("Bug_Worm", Some("Worm".to_string())),
+            (7, 0),
+        )]));
+        let bags = Inventory::from(HashMap::from([(
+            Item::new("Fish_Carp", Some("Carp".to_string())),
+            (0, 3),
         )]));
 
         let mut app = App::new();
         app.enable_cache(&path);
         assert!(!app.storage_is_cached);
-        app.handle_event(PaliaEvent::Storage(StorageEvent::Update(inventory.clone())));
+        for (kind, inventory) in [
+            (InventoryKind::PrimaryStorage, &primary),
+            (InventoryKind::LockboxStorage, &lockbox),
+            (InventoryKind::PlayerInventory, &bags),
+        ] {
+            app.handle_event(PaliaEvent::Storage(StorageEvent::Update(
+                kind,
+                inventory.clone(),
+            )));
+        }
         app.handle_event(PaliaEvent::Character(Character {
             name: Some("Samjo".to_string()),
         }));
@@ -642,8 +755,82 @@ mod tests {
         let mut reloaded = App::new();
         reloaded.enable_cache(&path);
         assert!(reloaded.storage_is_cached);
-        assert_eq!(reloaded.storage.as_ref(), Some(&inventory));
+        assert_eq!(
+            reloaded.inventories[&InventoryKind::PrimaryStorage],
+            primary
+        );
+        assert_eq!(
+            reloaded.inventories[&InventoryKind::LockboxStorage],
+            lockbox
+        );
+        assert_eq!(reloaded.inventories[&InventoryKind::PlayerInventory], bags);
         assert_eq!(reloaded.character_name.as_deref(), Some("Samjo"));
+        fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn live_storage_events_keep_each_tab_separate() {
+        let mut app = App::new();
+        app.handle_event(PaliaEvent::Storage(StorageEvent::Update(
+            InventoryKind::PrimaryStorage,
+            Inventory::from(HashMap::from([(Item::new("Carrot", None), (1, 0))])),
+        )));
+        app.handle_event(PaliaEvent::Storage(StorageEvent::Update(
+            InventoryKind::LockboxStorage,
+            Inventory::from(HashMap::from([(Item::new("Worm", None), (2, 0))])),
+        )));
+
+        app.selected_menu_index = 1;
+        app.sub_menu = Some(app.selected_screen());
+        let Some(SubMenu::Storage(state)) = &mut app.sub_menu else {
+            panic!("storage screen missing");
+        };
+
+        state.selected_tab = StorageTab::Primary;
+        assert_eq!(state.filtered_count(), 1);
+        assert_eq!(
+            state.filtered_items().unwrap()[0].0.asset_name.as_str(),
+            "Carrot"
+        );
+
+        state.selected_tab = StorageTab::Lockbox;
+        assert_eq!(state.filtered_count(), 1);
+        assert_eq!(
+            state.filtered_items().unwrap()[0].0.asset_name.as_str(),
+            "Worm"
+        );
+
+        state.selected_tab = StorageTab::Bags;
+        assert_eq!(state.filtered_count(), 0);
+
+        state.selected_tab = StorageTab::All;
+        assert_eq!(state.filtered_count(), 2);
+        assert_eq!(state.total_counts(), (3, 0));
+    }
+
+    #[test]
+    fn legacy_single_inventory_cache_populates_primary_tab() {
+        let path = temp_cache_path("app-legacy-cache");
+        fs::write(
+            &path,
+            r#"{"character_name":"Samjo","saved_ms":1,"inventory":{"Carrot":{"display_name":"Carrot","unstarred":3,"starred":1}}}"#,
+        )
+        .unwrap();
+
+        let mut app = App::new();
+        app.enable_cache(&path);
+        assert!(app.storage_is_cached);
+        assert_eq!(app.character_name.as_deref(), Some("Samjo"));
+
+        app.selected_menu_index = 1;
+        app.sub_menu = Some(app.selected_screen());
+        let Some(SubMenu::Storage(state)) = &mut app.sub_menu else {
+            panic!("storage screen missing");
+        };
+        state.selected_tab = StorageTab::Primary;
+        assert_eq!(state.total_counts(), (3, 1));
+        state.selected_tab = StorageTab::Lockbox;
+        assert_eq!(state.filtered_count(), 0);
         fs::remove_file(path).ok();
     }
 
@@ -667,9 +854,10 @@ mod tests {
             Item::new("Carrot", Some("Carrot".to_string())),
             (2, 1),
         )]));
+        let inventories = HashMap::from([(InventoryKind::PrimaryStorage, inventory)]);
         let mut app = App {
             sub_menu: Some(SubMenu::Storage(StorageState {
-                inventory: Some(inventory),
+                inventories,
                 ..StorageState::default()
             })),
             storage_is_cached: true,
@@ -708,9 +896,10 @@ mod tests {
             Item::new("Carrot", Some("Carrot".to_string())),
             (2, 1),
         )]));
+        let inventories = HashMap::from([(InventoryKind::PrimaryStorage, inventory)]);
         let mut app = App {
             sub_menu: Some(SubMenu::Storage(StorageState {
-                inventory: Some(inventory),
+                inventories,
                 ..StorageState::default()
             })),
             ..App::default()

@@ -69,6 +69,13 @@ impl std::borrow::Borrow<str> for Item {
     }
 }
 
+#[derive(Debug, PartialEq, Eq, Hash, Deserialize, Serialize, Clone, Copy)]
+pub enum InventoryKind {
+    PlayerInventory,
+    PrimaryStorage,
+    LockboxStorage,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inventory(HashMap<Item, (i32, i32)>);
 
@@ -157,13 +164,24 @@ impl Inventory {
     pub fn starred_count_of_asset(&self, asset_name: &str) -> i32 {
         self.counts_of_asset(asset_name).1
     }
-    pub fn subtract(&self, other: &Self) -> Self {
+    pub fn difference(&self, other: &Self) -> Self {
         let mut out = HashMap::new();
         let keys = self.0.keys().chain(other.0.keys());
         for item in keys {
             let (s_u, s_s) = self.counts_of_asset(&item.asset_name);
             let (o_u, o_s) = other.counts_of_asset(&item.asset_name);
             out.insert(item.clone(), (s_u - o_u, s_s - o_s));
+        }
+
+        Inventory(out)
+    }
+    pub fn union(&self, other: &Self) -> Self {
+        let mut out = HashMap::new();
+        let keys = self.0.keys().chain(other.0.keys());
+        for item in keys {
+            let (s_u, s_s) = self.counts_of_asset(&item.asset_name);
+            let (o_u, o_s) = other.counts_of_asset(&item.asset_name);
+            out.insert(item.clone(), (s_u + o_u, s_s + o_s));
         }
 
         Inventory(out)
@@ -289,7 +307,7 @@ mod tests {
             ),
         ]));
 
-        let diff = after.subtract(&before);
+        let diff = after.difference(&before);
         assert_eq!(diff.unstarred_count_of_asset("Bug_Worm"), -1);
         assert_eq!(diff.unstarred_count_of_asset("Carrot"), 0);
         assert_eq!(diff.unstarred_count_of_asset("Fish_AlbinoEel"), 1);

@@ -1,4 +1,5 @@
 use enum_iterator::all;
+use itertools::Itertools;
 use palia::{game_clock_from_unix, time_period};
 use ratatui::{
     Frame,
@@ -14,7 +15,7 @@ use ratatui::{
 };
 
 use crate::app::{
-    App, FishingState, MainMenuOption, StorageState,
+    App, FishingState, MainMenuOption, StorageState, StorageTab,
     SubMenu::{Fishing, Storage},
 };
 
@@ -136,11 +137,26 @@ fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState, cached: bool)
         format!(" {} ", state.search_string).clone().blue()
     });
 
+    let tabs = Line::from(
+        StorageTab::entries()
+            .into_iter()
+            .map(|tab| {
+                let span = format!(" {} ", tab.name()).to_string().bold();
+                let span = if tab == state.selected_tab {
+                    span.black().on_white()
+                } else {
+                    span
+                };
+                span
+            })
+            .collect_vec(),
+    );
+
     let block = Block::bordered().title(title.clone().left_aligned());
     let list_area = block.inner(area);
 
     state.clamp_selection();
-    if state.inventory.is_none() {
+    if state.inventories.is_empty() {
         Paragraph::new(" Waiting for reader data... ".italic().gray())
             .block(block)
             .render(area, buf);
@@ -169,6 +185,7 @@ fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState, cached: bool)
         None => Line::from(" <Ctrl-E> export ".gray()),
     };
     let block = Block::bordered()
+        .title(tabs.centered())
         .title(title.left_aligned())
         .title(Line::from(counts_title).right_aligned())
         .title_bottom(Line::from(progress).right_aligned())

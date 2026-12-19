@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     io::{self, Write},
     net::{TcpStream, ToSocketAddrs},
     sync::mpsc::{self, Receiver, Sender},
@@ -7,8 +8,8 @@ use std::{
 };
 
 use palia::{
-    Inventory,
-    event::{Catch, Character, Fishing, PaliaEvent},
+    Inventory, InventoryKind,
+    event::{Catch, Character, Fishing, PaliaEvent, Storage::Update},
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(250);
@@ -30,12 +31,10 @@ impl EventSender {
         Self { tx }
     }
 
-    pub fn send_storage(&self, inventory: Inventory) {
-        let _ = self
-            .tx
-            .send(PaliaEvent::Storage(palia::event::Storage::Update(
-                inventory,
-            )));
+    pub fn send_storage(&self, inventories: HashMap<InventoryKind, Inventory>) {
+        for (kind, inv) in inventories {
+            let _ = self.tx.send(PaliaEvent::Storage(Update(kind, inv)));
+        }
     }
 
     pub fn send_catch(&self, catch: Catch) {

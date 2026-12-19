@@ -107,9 +107,8 @@ fn run(ctx: &Ctx, events: &EventSender) {
                 last_storage_poll.is_none_or(|t: Instant| t.elapsed() >= STORAGE_POLL_INTERVAL);
             if storage_due {
                 last_storage_poll = Some(Instant::now());
-                if let Some(inv) = player.storage(ctx, &ch, true) {
-                    events.send_storage(inv);
-                }
+                let invs = player.get_inventories(ctx, &ch, true);
+                events.send_storage(invs);
                 // Resent with every storage snapshot so a UI started after the
                 // reader still learns the current character name.
                 events.send_character(ch.character_name.resolve(ctx));

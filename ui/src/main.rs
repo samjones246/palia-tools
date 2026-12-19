@@ -144,7 +144,7 @@ where
                         let export = e.modifiers.contains(KeyModifiers::CONTROL)
                             && matches!(e.code, KeyCode::Char('e' | 'E'));
                         if export {
-                            state.export_status = Some(match state.inventory.as_ref() {
+                            state.export_status = Some(match &state.selected_inventory() {
                                 None => " No storage data to export ".to_string(),
                                 Some(inventory) => {
                                     match export::export_storage(
@@ -162,6 +162,8 @@ where
                             match e.code {
                                 KeyCode::Up => state.cursor_up(),
                                 KeyCode::Down => state.cursor_down(),
+                                KeyCode::Left => state.prev_tab(),
+                                KeyCode::Right => state.next_tab(),
                                 KeyCode::Backspace => {
                                     state.search_string.pop();
                                     state.clamp_selection();

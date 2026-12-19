@@ -1,10 +1,11 @@
 use std::{
+    collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use palia::Inventory;
+use palia::{Inventory, InventoryKind};
 use serde::{Deserialize, Serialize};
 
 /// Env var to override where the UI stores its last storage snapshot.
@@ -15,13 +16,52 @@ pub fn default_path() -> PathBuf {
     std::env::var_os(CACHE_PATH_ENV).map_or_else(|| DEFAULT_CACHE_PATH.into(), PathBuf::from)
 }
 
-/// Last storage snapshot received from the reader. `character_name` is None
-/// when the reader could not resolve one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Last storage snapshot received from the reader, covering every inventory
+/// kind so all storage tabs work while the game is closed.
+///
+/// One file keyed by kind (rather than one file per kind) keeps every tab in a
+/// single atomic snapshot and lets the pre-tabs cache format load as primary
+/// storage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StorageCache {
+    /// Character the snapshot belongs to, when known.
     pub character_name: Option<String>,
     pub saved_ms: u64,
-    pub inventory: Inventory,
+    pub inventories: HashMap<InventoryKind, Inventory>,
+}
+
+/// Accepts the pre-tabs cache format too: a single `inventory` field is treated
+/// as primary storage.
+#[derive(Deserialize)]
+struct StorageCacheWire {
+    #[serde(default)]
+    character_name: Option<String>,
+    #[serde(default)]
+    saved_ms: u64,
+    #[serde(default)]
+    inventories: HashMap<InventoryKind, Inventory>,
+    #[serde(default)]
+    inventory: Option<Inventory>,
+}
+
+impl<'de> Deserialize<'de> for StorageCache {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let wire = StorageCacheWire::deserialize(deserializer)?;
+        let mut inventories = wire.inventories;
+        if inventories.is_empty()
+            && let Some(inventory) = wire.inventory
+        {
+            inventories.insert(InventoryKind::PrimaryStorage, inventory);
+        }
+        Ok(Self {
+            character_name: wire.character_name,
+            saved_ms: wire.saved_ms,
+            inventories,
+        })
+    }
 }
 
 /// Owns the cache file and remembers the last snapshot so unchanged storage
@@ -48,12 +88,12 @@ impl StorageCacheWriter {
     pub fn save(
         &mut self,
         character_name: Option<&str>,
-        inventory: &Inventory,
+        inventories: &HashMap<InventoryKind, Inventory>,
     ) -> io::Result<bool> {
         let character_name = character_name.filter(|name| !name.is_empty());
         if let Some(last) = &self.last
             && last.character_name.as_deref() == character_name
-            && last.inventory.same_contents(inventory)
+            && same_inventories(&last.inventories, inventories)
         {
             return Ok(false);
         }
@@ -61,12 +101,24 @@ impl StorageCacheWriter {
         let cache = StorageCache {
             character_name: character_name.map(str::to_owned),
             saved_ms: now_ms(),
-            inventory: inventory.clone(),
+            inventories: inventories.clone(),
         };
         write(&self.path, &cache)?;
         self.last = Some(cache);
         Ok(true)
     }
+}
+
+fn same_inventories(
+    left: &HashMap<InventoryKind, Inventory>,
+    right: &HashMap<InventoryKind, Inventory>,
+) -> bool {
+    left.len() == right.len()
+        && left.iter().all(|(kind, inventory)| {
+            right
+                .get(kind)
+                .is_some_and(|other| inventory.same_contents(other))
+        })
 }
 
 pub fn load(path: impl AsRef<Path>) -> io::Result<Option<StorageCache>> {
@@ -101,8 +153,6 @@ fn now_ms() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use palia::Item;
 
     use super::*;
@@ -115,11 +165,28 @@ mod tests {
         std::env::temp_dir().join(format!("palia-{name}-{}-{unique}.json", std::process::id()))
     }
 
-    fn inventory() -> Inventory {
+    fn inventory(asset: &str, display: &str, counts: (i32, i32)) -> Inventory {
         Inventory::from(HashMap::from([(
-            Item::new("Carrot", Some("Carrot".to_string())),
-            (3, 1),
+            Item::new(asset, Some(display.to_string())),
+            counts,
         )]))
+    }
+
+    fn inventories() -> HashMap<InventoryKind, Inventory> {
+        HashMap::from([
+            (
+                InventoryKind::PrimaryStorage,
+                inventory("Carrot", "Carrot", (3, 1)),
+            ),
+            (
+                InventoryKind::LockboxStorage,
+                inventory("Bug_Worm", "Worm", (2, 0)),
+            ),
+            (
+                InventoryKind::PlayerInventory,
+                inventory("Fish_Carp", "Carp", (1, 4)),
+            ),
+        ])
     }
 
     #[test]
@@ -127,13 +194,31 @@ mod tests {
         let path = temp_path("cache-roundtrip");
         let mut writer = StorageCacheWriter::new(&path);
         assert!(writer.cached().is_none());
-        assert!(writer.save(Some("Samjo"), &inventory()).unwrap());
-        assert!(!writer.save(Some("Samjo"), &inventory()).unwrap());
+        assert!(writer.save(Some("Samjo"), &inventories()).unwrap());
+        assert!(!writer.save(Some("Samjo"), &inventories()).unwrap());
 
         let loaded = StorageCacheWriter::new(&path);
         let cached = loaded.cached().expect("cache missing");
         assert_eq!(cached.character_name.as_deref(), Some("Samjo"));
-        assert_eq!(cached.inventory, inventory());
+        assert_eq!(cached.inventories, inventories());
+        fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn changing_one_inventory_saves_the_snapshot() {
+        let path = temp_path("cache-one-kind");
+        let mut writer = StorageCacheWriter::new(&path);
+        writer.save(None, &inventories()).unwrap();
+
+        let mut changed = inventories();
+        changed.insert(
+            InventoryKind::LockboxStorage,
+            inventory("Bug_Glow_Worm", "Glow Worm", (9, 0)),
+        );
+        assert!(writer.save(None, &changed).unwrap());
+
+        let loaded = StorageCacheWriter::new(&path);
+        assert_eq!(loaded.cached().unwrap().inventories, changed);
         fs::remove_file(path).ok();
     }
 
@@ -154,7 +239,7 @@ mod tests {
     fn empty_character_name_is_stored_as_unknown() {
         let path = temp_path("cache-empty-name");
         let mut writer = StorageCacheWriter::new(&path);
-        writer.save(Some(""), &inventory()).unwrap();
+        writer.save(Some(""), &inventories()).unwrap();
         let loaded = StorageCacheWriter::new(&path);
         assert_eq!(loaded.cached().unwrap().character_name, None);
         fs::remove_file(path).ok();
@@ -164,13 +249,34 @@ mod tests {
     fn display_name_changes_are_saved() {
         let path = temp_path("cache-display-name");
         let mut writer = StorageCacheWriter::new(&path);
-        writer.save(None, &inventory()).unwrap();
+        writer.save(None, &inventories()).unwrap();
 
-        let renamed = Inventory::from(HashMap::from([(
-            Item::new("Carrot", Some("Crunchy Carrot".to_string())),
-            (3, 1),
-        )]));
+        let mut renamed = inventories();
+        renamed.insert(
+            InventoryKind::PrimaryStorage,
+            inventory("Carrot", "Crunchy Carrot", (3, 1)),
+        );
         assert!(writer.save(None, &renamed).unwrap());
+        fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn legacy_single_inventory_cache_loads_as_primary_storage() {
+        let path = temp_path("cache-legacy");
+        fs::write(
+            &path,
+            r#"{"character_name":"Samjo","saved_ms":1,"inventory":{"Carrot":{"display_name":"Carrot","unstarred":3,"starred":1}}}"#,
+        )
+        .unwrap();
+
+        let loaded = StorageCacheWriter::new(&path);
+        let cached = loaded.cached().expect("legacy cache missing");
+        assert_eq!(cached.character_name.as_deref(), Some("Samjo"));
+        assert_eq!(cached.inventories.len(), 1);
+        assert_eq!(
+            cached.inventories[&InventoryKind::PrimaryStorage].counts_of_asset("Carrot"),
+            (3, 1)
+        );
         fs::remove_file(path).ok();
     }
 }

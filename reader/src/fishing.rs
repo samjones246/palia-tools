@@ -1,5 +1,5 @@
 use palia::event::{Catch as WireCatch, ExtraLoot as WireExtraLoot};
-use palia::{Inventory, Item};
+use palia::{Inventory, InventoryKind, Item};
 
 use crate::{
     events::EventSender,
@@ -61,7 +61,8 @@ impl FishingState {
         }
 
         if vs.state == FishingAction::Waiting && cache.inventory_snapshot.is_none() {
-            cache.inventory_snapshot = player.inventory(ctx, ch, true);
+            cache.inventory_snapshot =
+                player.get_inventory(InventoryKind::PlayerInventory, ctx, ch, true);
         }
 
         Some(Self {
@@ -105,9 +106,9 @@ impl FishingState {
                     .iter()
                     .any(|v| v == "Variant.StarQuality");
                 let inv_diff = player
-                    .inventory(ctx, ch, true)
+                    .get_inventory(InventoryKind::PlayerInventory, ctx, ch, true)
                     .zip(cache.inventory_snapshot.clone())
-                    .map(|(now, prev)| now.subtract(&prev));
+                    .map(|(now, prev)| now.difference(&prev));
                 // The caught fish is the fish item added to the inventory by
                 // this cast; its display name is what the player sees in-game.
                 let caught_fish = inv_diff.as_ref().and_then(|inv| {

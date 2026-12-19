@@ -1,4 +1,4 @@
-use palia::{Inventory, Item};
+use palia::{Inventory, InventoryKind, Item};
 
 use crate::{
     palia::{AValeriaCharacter, FValeriaItem, UItemTypeDefinitionAsset},
@@ -8,8 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub struct PlayerModule {
-    storage_cache: Option<Inventory>,
-    inventory_cache: Option<Inventory>,
+    inventory_cache: HashMap<InventoryKind, Inventory>,
     item_cache: ItemCache,
 }
 
@@ -20,65 +19,71 @@ pub struct ItemCache {
 }
 
 impl PlayerModule {
-    pub fn inventory(
+    pub fn get_inventories(
         &mut self,
         ctx: &Ctx,
         ch: &AValeriaCharacter,
         refresh: bool,
-    ) -> Option<Inventory> {
-        if !refresh && let Some(inv) = self.inventory_cache.as_ref() {
-            return Some(inv.clone());
+    ) -> HashMap<InventoryKind, Inventory> {
+        let mut out = HashMap::new();
+        for kind in [
+            InventoryKind::PlayerInventory,
+            InventoryKind::PrimaryStorage,
+            InventoryKind::LockboxStorage,
+        ] {
+            if let Some(inv) = self.get_inventory(kind, ctx, ch, refresh) {
+                out.insert(kind, inv);
+            }
         }
-        let inv = Inventory::from(read_bags(ctx, ch, &mut self.item_cache)?);
-        self.inventory_cache = Some(inv.clone());
-        Some(inv)
+        out
     }
-    pub fn storage(
+    pub fn get_inventory(
         &mut self,
+        kind: InventoryKind,
         ctx: &Ctx,
         ch: &AValeriaCharacter,
         refresh: bool,
     ) -> Option<Inventory> {
-        if !refresh && let Some(inv) = self.storage_cache.as_ref() {
-            return Some(inv.clone());
+        if refresh {
+            self.inventory_cache.remove(&kind);
         }
-        let storage = Inventory::from(read_storage(ctx, ch, &mut self.item_cache)?);
-        self.storage_cache = Some(storage.clone());
-        Some(storage)
-    }
-    pub fn request_refresh_inventory(&mut self) {
-        self.inventory_cache = None;
-    }
-    pub fn request_refresh_storage(&mut self) {
-        self.storage_cache = None;
+        self.inventory_cache
+            .get(&kind)
+            .or(read_inventory(kind, ctx, ch, &mut self.item_cache).as_ref())
+            .cloned()
     }
 }
 
-fn read_storage(
+fn read_inventory(
+    kind: InventoryKind,
     ctx: &Ctx,
     ch: &AValeriaCharacter,
     cache: &mut ItemCache,
-) -> Option<HashMap<Item, (i32, i32)>> {
-    let storage = ch.storage.get(ctx)?;
-    let items = storage.primary_storage.items_client.iter(ctx);
-    let counts = count_items(ctx, items, cache);
-    Some(counts)
-}
-
-fn read_bags(
-    ctx: &Ctx,
-    ch: &AValeriaCharacter,
-    cache: &mut ItemCache,
-) -> Option<HashMap<Item, (i32, i32)>> {
-    let inv = ch.inventory.get(ctx)?;
-    let all_items: Vec<FValeriaItem> = inv
-        .bags
-        .iter(ctx)
-        .filter_map(|bag| bag.slots.read_all(ctx))
-        .flatten()
-        .collect();
-    let counts = count_items(ctx, all_items.into_iter(), cache);
-    Some(counts)
+) -> Option<Inventory> {
+    let items = match kind {
+        InventoryKind::PlayerInventory => ch
+            .inventory
+            .get(ctx)?
+            .bags
+            .iter(ctx)
+            .filter_map(|bag| bag.slots.read_all(ctx))
+            .flatten()
+            .collect(),
+        InventoryKind::PrimaryStorage => ch
+            .storage
+            .get(ctx)?
+            .primary_storage
+            .items_client
+            .read_all(ctx)?,
+        InventoryKind::LockboxStorage => ch
+            .storage
+            .get(ctx)?
+            .lockbox_storage
+            .items_client
+            .read_all(ctx)?,
+    };
+    let counts = count_items(ctx, items.into_iter(), cache);
+    Some(Inventory::from(counts))
 }
 
 fn count_items(
