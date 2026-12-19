@@ -1,5 +1,5 @@
 use palia::event::{Catch as WireCatch, ExtraLoot as WireExtraLoot};
-use palia::{Inventory, InventoryKind, Item};
+use palia::{ITEM_GLOW_WORM, ITEM_WORM, Inventory, InventoryKind, Item};
 
 use crate::{
     events::EventSender,
@@ -9,9 +9,6 @@ use crate::{
     remote::Ctx,
     world::WorldModule,
 };
-
-const ITEM_WORM: &str = "Bug_Worm";
-const ITEM_GLOW_WORM: &str = "Bug_Glow_Worm";
 
 #[derive(Debug, PartialEq, Clone, PartialOrd, Default)]
 pub struct FishingState {

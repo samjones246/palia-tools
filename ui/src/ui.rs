@@ -4,10 +4,10 @@ use palia::{game_clock_from_unix, time_period};
 use ratatui::{
     Frame,
     buffer::Buffer,
-    layout::Rect,
-    style::{Modifier, Stylize},
+    layout::{Constraint, Layout, Rect},
+    style::{Color, Modifier, Stylize},
     symbols::border,
-    text::Line,
+    text::{Line, Span},
     widgets::{
         Block, List, ListItem, ListState, Padding, Paragraph, Scrollbar, ScrollbarOrientation,
         ScrollbarState, StatefulWidget, Widget,
@@ -15,7 +15,7 @@ use ratatui::{
 };
 
 use crate::app::{
-    App, FishingState, MainMenuOption, StorageState, StorageTab,
+    App, BaitCounts, FishingState, MainMenuOption, StorageState, StorageTab,
     SubMenu::{Fishing, Storage},
 };
 
@@ -77,14 +77,19 @@ fn main_menu(area: Rect, buf: &mut Buffer, app: &mut App) {
 }
 
 fn fishing(area: Rect, buf: &mut Buffer, state: &mut FishingState) {
+    let status_height = if state.bait_counts.is_some() { 2 } else { 3 };
+    let [bait_area, log_area] =
+        Layout::vertical([Constraint::Length(status_height), Constraint::Min(0)]).areas(area);
+    bait_status(bait_area, buf, state.bait_counts);
+
     let mut block = Block::bordered().title(Line::from(" Fishing Log ").bold().left_aligned());
-    let list_area = block.inner(area);
+    let list_area = block.inner(log_area);
 
     state.clamp_selection();
     if state.events.is_empty() {
         Paragraph::new(" No fishing events yet. ".italic().gray())
             .block(block)
-            .render(area, buf);
+            .render(log_area, buf);
         return;
     }
 
@@ -118,7 +123,7 @@ fn fishing(area: Rect, buf: &mut Buffer, state: &mut FishingState) {
     });
     let list = List::new(items).block(block);
     let mut list_state = ListState::default().with_offset(offset);
-    StatefulWidget::render(list, area, buf, &mut list_state);
+    StatefulWidget::render(list, log_area, buf, &mut list_state);
 
     if total_rows > visible_rows {
         let scroll_positions = total_rows - visible_rows + 1;
@@ -128,6 +133,33 @@ fn fishing(area: Rect, buf: &mut Buffer, state: &mut FishingState) {
         let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight);
         StatefulWidget::render(scrollbar, list_area, buf, &mut scrollbar_state);
     }
+}
+
+/// Renders the bait counts in the status block title above the fishing log.
+/// Worm counts are pink and glow-worm counts green to match the in-game bait
+/// colors.
+fn bait_status(area: Rect, buf: &mut Buffer, counts: Option<BaitCounts>) {
+    let Some(counts) = counts else {
+        let block = Block::bordered().title(Line::from(" Status ").bold().left_aligned());
+        Paragraph::new(" Waiting for bag data... ".italic().gray())
+            .block(block)
+            .render(area, buf);
+        return;
+    };
+
+    let title = Line::from(vec![
+        " Status ".bold(),
+        "| ".into(),
+        Span::styled("Worms: ", Color::LightMagenta).bold(),
+        Span::styled(counts.worms.to_string(), Color::LightMagenta).bold(),
+        " | ".into(),
+        Span::styled("Glow Worms: ", Color::LightGreen).bold(),
+        Span::styled(counts.glow_worms.to_string(), Color::LightGreen).bold(),
+        " ".into(),
+    ]);
+    Paragraph::new("")
+        .block(Block::bordered().title(title.left_aligned()))
+        .render(area, buf);
 }
 
 fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState, cached: bool) {

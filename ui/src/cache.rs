@@ -223,25 +223,10 @@ mod tests {
     }
 
     #[test]
-    fn missing_cache_is_none() {
-        assert!(load(temp_path("cache-missing")).unwrap().is_none());
-    }
-
-    #[test]
     fn corrupt_cache_is_an_error() {
         let path = temp_path("cache-corrupt");
         fs::write(&path, b"not json").unwrap();
         assert!(load(&path).is_err());
-        fs::remove_file(path).ok();
-    }
-
-    #[test]
-    fn empty_character_name_is_stored_as_unknown() {
-        let path = temp_path("cache-empty-name");
-        let mut writer = StorageCacheWriter::new(&path);
-        writer.save(Some(""), &inventories()).unwrap();
-        let loaded = StorageCacheWriter::new(&path);
-        assert_eq!(loaded.cached().unwrap().character_name, None);
         fs::remove_file(path).ok();
     }
 

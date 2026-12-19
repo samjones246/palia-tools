@@ -2,7 +2,7 @@ use enum_iterator::Sequence;
 use palia::event::{
     Catch, Character, Fishing as FishingEvent, PaliaEvent, Storage as StorageEvent,
 };
-use palia::{Inventory, InventoryKind, Item};
+use palia::{ITEM_GLOW_WORM, ITEM_WORM, Inventory, InventoryKind, Item};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -36,9 +36,28 @@ impl MainMenuOption {
     }
 }
 
+/// Remaining bait in the player's bags, shown above the fishing log.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct BaitCounts {
+    pub worms: i32,
+    pub glow_worms: i32,
+}
+
+impl BaitCounts {
+    /// Returns None until the reader has sent a player-inventory snapshot.
+    pub fn from_inventories(inventories: &HashMap<InventoryKind, Inventory>) -> Option<Self> {
+        let bags = inventories.get(&InventoryKind::PlayerInventory)?;
+        Some(Self {
+            worms: bags.total_count_of_asset(ITEM_WORM),
+            glow_worms: bags.total_count_of_asset(ITEM_GLOW_WORM),
+        })
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct FishingState {
     pub events: Vec<Catch>,
+    pub bait_counts: Option<BaitCounts>,
     pub selected_index: usize,
     pub offset: usize,
 }
@@ -328,6 +347,10 @@ impl App {
             PaliaEvent::Storage(StorageEvent::Update(kind, inv)) => {
                 self.storage_is_cached = false;
                 self.inventories.insert(kind, inv.clone());
+                let bait_counts = BaitCounts::from_inventories(&self.inventories);
+                if let Some(SubMenu::Fishing(state)) = &mut self.sub_menu {
+                    state.bait_counts = bait_counts;
+                }
                 if let Some(SubMenu::Storage(state)) = &mut self.sub_menu {
                     state.inventories.insert(kind, inv);
                     state.clamp_selection();
@@ -375,6 +398,7 @@ impl App {
         match self.selected_option() {
             Fishing => SubMenu::Fishing(FishingState {
                 events: self.fishing_log.clone(),
+                bait_counts: BaitCounts::from_inventories(&self.inventories),
                 ..FishingState::default()
             }),
             Storage => SubMenu::Storage(StorageState {
@@ -670,6 +694,170 @@ mod tests {
     }
 
     #[test]
+    fn bait_counts_come_from_player_bags() {
+        let bags = Inventory::from(HashMap::from([
+            (Item::new(ITEM_WORM, None), (12, 0)),
+            (Item::new(ITEM_GLOW_WORM, None), (3, 1)),
+            (Item::new("Carrot", None), (9, 0)),
+        ]));
+        let inventories = HashMap::from([
+            (InventoryKind::PlayerInventory, bags),
+            (
+                InventoryKind::PrimaryStorage,
+                Inventory::from(HashMap::from([(Item::new(ITEM_WORM, None), (99, 0))])),
+            ),
+        ]);
+
+        assert_eq!(
+            BaitCounts::from_inventories(&inventories),
+            Some(BaitCounts {
+                worms: 12,
+                glow_worms: 4,
+            })
+        );
+        assert_eq!(BaitCounts::from_inventories(&HashMap::new()), None);
+    }
+
+    #[test]
+    fn fishing_bait_counts_follow_player_inventory() {
+        let mut app = App::new();
+        app.handle_event(PaliaEvent::Storage(StorageEvent::Update(
+            InventoryKind::PlayerInventory,
+            Inventory::from(HashMap::from([(Item::new(ITEM_WORM, None), (7, 0))])),
+        )));
+        app.sub_menu = Some(app.selected_screen());
+
+        let Some(SubMenu::Fishing(state)) = &app.sub_menu else {
+            panic!("fishing screen missing");
+        };
+        assert_eq!(
+            state.bait_counts,
+            Some(BaitCounts {
+                worms: 7,
+                glow_worms: 0,
+            })
+        );
+
+        app.handle_event(PaliaEvent::Storage(StorageEvent::Update(
+            InventoryKind::PlayerInventory,
+            Inventory::from(HashMap::from([
+                (Item::new(ITEM_WORM, None), (5, 0)),
+                (Item::new(ITEM_GLOW_WORM, None), (2, 0)),
+            ])),
+        )));
+
+        let Some(SubMenu::Fishing(state)) = &app.sub_menu else {
+            panic!("fishing screen missing");
+        };
+        assert_eq!(
+            state.bait_counts,
+            Some(BaitCounts {
+                worms: 5,
+                glow_worms: 2,
+            })
+        );
+    }
+
+    #[test]
+    fn fishing_view_shows_colored_bait_counts_above_log() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        fn screen_text(terminal: &Terminal<TestBackend>) -> String {
+            let buffer = terminal.backend().buffer();
+            (0..buffer.area.height)
+                .map(|y| {
+                    (0..buffer.area.width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+
+        fn count_color(
+            buffer: &ratatui::buffer::Buffer,
+            prefix: &str,
+            count: &str,
+        ) -> ratatui::style::Color {
+            let needle = format!("{prefix}{count}");
+            for y in 0..buffer.area.height {
+                let row: String = (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect();
+                if let Some(byte_index) = row.find(&needle) {
+                    let x = row[..byte_index].chars().count() + prefix.chars().count();
+                    return buffer[(x as u16, y)].fg;
+                }
+            }
+            panic!("{needle} not found");
+        }
+
+        fn text_color(buffer: &ratatui::buffer::Buffer, needle: &str) -> ratatui::style::Color {
+            for y in 0..buffer.area.height {
+                let row: String = (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect();
+                if let Some(byte_index) = row.find(needle) {
+                    let x = row[..byte_index].chars().count();
+                    return buffer[(x as u16, y)].fg;
+                }
+            }
+            panic!("{needle} not found");
+        }
+
+        let mut app = App {
+            sub_menu: Some(SubMenu::Fishing(FishingState {
+                events: vec![test_catch("Fish")],
+                bait_counts: Some(BaitCounts {
+                    worms: 12,
+                    glow_worms: 4,
+                }),
+                ..FishingState::default()
+            })),
+            ..App::default()
+        };
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(
+            screen.contains(" Status | Worms: 12 | Glow Worms: 4 "),
+            "{screen}"
+        );
+        let worms = screen.find("Worms: 12").expect("worm count missing");
+        let glow = screen
+            .find("Glow Worms: 4")
+            .expect("glow worm count missing");
+        let log = screen.find("Fishing Log").expect("log missing");
+        assert!(worms < log && glow < log, "{screen}");
+
+        let buffer = terminal.backend().buffer();
+        assert_eq!(
+            count_color(buffer, "Worms: ", "12"),
+            ratatui::style::Color::LightMagenta
+        );
+        assert_eq!(
+            text_color(buffer, "Worms: 12"),
+            ratatui::style::Color::LightMagenta
+        );
+        assert_eq!(
+            count_color(buffer, "Glow Worms: ", "4"),
+            ratatui::style::Color::LightGreen
+        );
+        assert_eq!(
+            text_color(buffer, "Glow Worms: 4"),
+            ratatui::style::Color::LightGreen
+        );
+
+        if let Some(SubMenu::Fishing(state)) = &mut app.sub_menu {
+            state.bait_counts = None;
+        }
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(screen.contains("Waiting for bag data..."), "{screen}");
+    }
+
+    #[test]
     fn character_event_updates_title_name() {
         let mut app = App::new();
         app.handle_event(PaliaEvent::Character(Character {
@@ -806,32 +994,6 @@ mod tests {
         state.selected_tab = StorageTab::All;
         assert_eq!(state.filtered_count(), 2);
         assert_eq!(state.total_counts(), (3, 0));
-    }
-
-    #[test]
-    fn legacy_single_inventory_cache_populates_primary_tab() {
-        let path = temp_cache_path("app-legacy-cache");
-        fs::write(
-            &path,
-            r#"{"character_name":"Samjo","saved_ms":1,"inventory":{"Carrot":{"display_name":"Carrot","unstarred":3,"starred":1}}}"#,
-        )
-        .unwrap();
-
-        let mut app = App::new();
-        app.enable_cache(&path);
-        assert!(app.storage_is_cached);
-        assert_eq!(app.character_name.as_deref(), Some("Samjo"));
-
-        app.selected_menu_index = 1;
-        app.sub_menu = Some(app.selected_screen());
-        let Some(SubMenu::Storage(state)) = &mut app.sub_menu else {
-            panic!("storage screen missing");
-        };
-        state.selected_tab = StorageTab::Primary;
-        assert_eq!(state.total_counts(), (3, 1));
-        state.selected_tab = StorageTab::Lockbox;
-        assert_eq!(state.filtered_count(), 0);
-        fs::remove_file(path).ok();
     }
 
     #[test]

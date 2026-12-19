@@ -31,6 +31,8 @@ CREATE TABLE extra_loot (
 );
 ```
 
+The fishing view also shows how many worms and glow worms are left in your bags.
+
 - **Storage browser** - Search and count items in primary storage, the lockbox, and your bags, either per tab or combined in `All`. `Ctrl-E` exports the current tab to a timestamped CSV. Every inventory is cached in `./palia-storage-cache.json` (override with `PALIA_CACHE_PATH`), so storage can still be searched while the game is closed.
 
 ## Usage
