@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 pub mod event;
+pub mod water_body;
 
 /// Asset names of the two bait items tracked by the fishing pane.
 pub const ITEM_WORM: &str = "Bug_Worm";

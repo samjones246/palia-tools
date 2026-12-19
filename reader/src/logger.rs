@@ -12,7 +12,7 @@ pub struct CatchEvent {
     pub fish_asset: Option<String>, // BP_Fish_..._C; None for cancels
     pub is_starred: Option<bool>,
     pub bait: Option<String>,           // None = no bait detected
-    pub water_body: Option<String>,     // "WaterBody.Default" / "WaterBody.StarQuality"
+    pub water_body: Option<String>,     // DA_Fishing_Water_* asset ID
     pub game_time: Option<f32>,         // raw 0.0..1.0 day fraction
     pub time_period: Option<String>,    // "Morning" / "Day" / ...
     pub character_name: Option<String>, // None when unresolvable

@@ -58,6 +58,8 @@ impl BaitCounts {
 pub struct FishingState {
     pub events: Vec<Catch>,
     pub bait_counts: Option<BaitCounts>,
+    /// Raw `DA_Fishing_Water_*` asset ID, or None when not fishing.
+    pub water_body_name: Option<String>,
     pub selected_index: usize,
     pub offset: usize,
 }
@@ -307,6 +309,7 @@ pub struct App {
     pub inventories: HashMap<InventoryKind, Inventory>,
     pub storage_is_cached: bool,
     pub fishing_log: Vec<Catch>,
+    pub fishing_water_body: Option<String>,
     pub character_name: Option<String>,
     cache: Option<StorageCacheWriter>,
 }
@@ -363,6 +366,12 @@ impl App {
                     state.push_event(catch);
                 }
             }
+            PaliaEvent::Fishing(FishingEvent::Status(status)) => {
+                self.fishing_water_body = status.water_body_name.clone();
+                if let Some(SubMenu::Fishing(state)) = &mut self.sub_menu {
+                    state.water_body_name = status.water_body_name;
+                }
+            }
             PaliaEvent::Character(Character { name }) => {
                 self.character_name = name.filter(|name| !name.is_empty());
                 self.persist_cache();
@@ -399,6 +408,7 @@ impl App {
             Fishing => SubMenu::Fishing(FishingState {
                 events: self.fishing_log.clone(),
                 bait_counts: BaitCounts::from_inventories(&self.inventories),
+                water_body_name: self.fishing_water_body.clone(),
                 ..FishingState::default()
             }),
             Storage => SubMenu::Storage(StorageState {
@@ -821,7 +831,7 @@ mod tests {
         terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
         let screen = screen_text(&terminal);
         assert!(
-            screen.contains(" Status | Worms: 12 | Glow Worms: 4 "),
+            screen.contains(" Status | Not Fishing | Worms: 12 | Glow Worms: 4 "),
             "{screen}"
         );
         let worms = screen.find("Worms: 12").expect("worm count missing");
@@ -855,6 +865,69 @@ mod tests {
         terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
         let screen = screen_text(&terminal);
         assert!(screen.contains("Waiting for bag data..."), "{screen}");
+    }
+
+    #[test]
+    fn fishing_status_event_shows_location_group_and_clears() {
+        use palia::event::FishingStatus;
+        use ratatui::{Terminal, backend::TestBackend};
+
+        fn screen_text(terminal: &Terminal<TestBackend>) -> String {
+            let buffer = terminal.backend().buffer();
+            (0..buffer.area.height)
+                .map(|y| {
+                    (0..buffer.area.width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+
+        let mut app = App::new();
+        app.sub_menu = Some(SubMenu::Fishing(FishingState::default()));
+
+        app.handle_event(PaliaEvent::Fishing(FishingEvent::Status(FishingStatus {
+            water_body_name: Some("DA_Fishing_Water_AZ1_River".to_string()),
+        })));
+        let SubMenu::Fishing(state) = app.selected_screen() else {
+            panic!("fishing screen missing");
+        };
+        assert_eq!(
+            state.water_body_name.as_deref(),
+            Some("DA_Fishing_Water_AZ1_River")
+        );
+
+        let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(
+            screen.contains(" Status | Fishing in Bahari Rivers "),
+            "{screen}"
+        );
+        assert!(!screen.contains("DA_Fishing_Water"), "{screen}");
+
+        // The zone is rendered in blue.
+        let buffer = terminal.backend().buffer();
+        let mut zone_color = None;
+        for y in 0..buffer.area.height {
+            let row: String = (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect();
+            if let Some(byte_index) = row.find("Fishing in Bahari Rivers") {
+                let x = row[..byte_index].chars().count() + "Fishing in ".chars().count();
+                zone_color = Some(buffer[(x as u16, y)].fg);
+                break;
+            }
+        }
+        assert_eq!(zone_color, Some(ratatui::style::Color::LightBlue));
+
+        app.handle_event(PaliaEvent::Fishing(FishingEvent::Status(FishingStatus {
+            water_body_name: None,
+        })));
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(screen.contains(" Status | Not Fishing "), "{screen}");
     }
 
     #[test]

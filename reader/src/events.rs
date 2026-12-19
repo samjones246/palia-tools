@@ -41,6 +41,10 @@ impl EventSender {
         let _ = self.tx.send(PaliaEvent::Fishing(Fishing::Catch(catch)));
     }
 
+    pub fn send_fishing_status(&self, status: ::palia::event::FishingStatus) {
+        let _ = self.tx.send(PaliaEvent::Fishing(Fishing::Status(status)));
+    }
+
     pub fn send_character(&self, name: Option<String>) {
         let _ = self.tx.send(PaliaEvent::Character(Character { name }));
     }

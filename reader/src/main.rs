@@ -1,5 +1,7 @@
 use std::{thread, time::Duration};
 
+use ::palia::event::{FishingStatus, FishingStatusTracker};
+
 use crate::engine::resolve_pawn;
 use crate::events::EventSender;
 use crate::logger::Logger;
@@ -73,6 +75,7 @@ fn run(ctx: &Ctx, events: &EventSender) {
     let logger_path = std::env::var(ENV_DB_PATH).unwrap_or(DEFAULT_DB_PATH.to_string());
     let mut last = State::default();
     let mut cache = StateCache::default();
+    let mut fishing_status = FishingStatusTracker::default();
     let logger = Logger::open(logger_path).expect("open db");
     let mut prof = Prof::default();
 
@@ -99,6 +102,12 @@ fn run(ctx: &Ctx, events: &EventSender) {
                         events,
                     )
                 });
+                if let Some(status) = fishing_status.update(
+                    state.fishing.water_body_config_asset.as_deref(),
+                    Instant::now(),
+                ) {
+                    events.send_fishing_status(status);
+                }
                 // state.fishing.log_diff(&last.fishing);
                 last = state;
             }
@@ -110,8 +119,9 @@ fn run(ctx: &Ctx, events: &EventSender) {
                 let invs = player.get_inventories(ctx, &ch, true);
                 events.send_storage(invs);
                 // Resent with every storage snapshot so a UI started after the
-                // reader still learns the current character name.
+                // reader still learns the current character name and status.
                 events.send_character(ch.character_name.resolve(ctx));
+                events.send_fishing_status(fishing_status.status());
             }
         }
         let duration = (chrono::Local::now().timestamp_micros() - start) as f64 / 1000f64;
@@ -121,6 +131,9 @@ fn run(ctx: &Ctx, events: &EventSender) {
         // prof.tick();
         sleep_unless_quit(Duration::from_millis(100)); // sleeps on failed reads too
     }
+    events.send_fishing_status(FishingStatus {
+        water_body_name: None,
+    });
 }
 
 fn main() {
