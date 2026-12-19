@@ -49,7 +49,7 @@ pub struct FishingStatusTracker {
 
 impl FishingStatusTracker {
     /// How long the location may stay missing before reporting "Not Fishing".
-    pub const NOT_FISHING_GRACE: Duration = Duration::from_secs(10);
+    pub const NOT_FISHING_GRACE: Duration = Duration::from_secs(60);
 
     /// Feeds the observed water body and returns a status event when the
     /// reported location changes, or when the not-fishing grace expires.

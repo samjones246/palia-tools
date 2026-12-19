@@ -8,6 +8,7 @@ use std::path::Path;
 
 use crate::app::MainMenuOption::{Fishing, Storage};
 use crate::cache::StorageCacheWriter;
+use crate::fish::FishCatalog;
 
 #[derive(Debug, Clone)]
 pub enum SubMenu {
@@ -310,6 +311,7 @@ pub struct App {
     pub storage_is_cached: bool,
     pub fishing_log: Vec<Catch>,
     pub fishing_water_body: Option<String>,
+    pub fish_catalog: FishCatalog,
     pub character_name: Option<String>,
     cache: Option<StorageCacheWriter>,
 }
@@ -317,6 +319,19 @@ pub struct App {
 impl App {
     pub fn new() -> Self {
         App::default()
+    }
+
+    /// Replaces the built-in fish table with the JSON file at `path` when it
+    /// exists, so it can be edited without rebuilding the UI.
+    pub fn enable_fish_data(&mut self, path: impl AsRef<Path>) {
+        let path = path.as_ref();
+        if !path.exists() {
+            return;
+        }
+        match FishCatalog::load(path) {
+            Ok(catalog) => self.fish_catalog = catalog,
+            Err(err) => eprintln!("Fish data: {err} (using built-in data)"),
+        }
     }
 
     /// Loads the last storage snapshot from `path` and keeps the cache updated
@@ -865,6 +880,194 @@ mod tests {
         terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
         let screen = screen_text(&terminal);
         assert!(screen.contains("Waiting for bag data..."), "{screen}");
+    }
+
+    #[test]
+    fn fishing_status_lists_zone_fish_grouped_by_bait() {
+        use crate::fish::FishCatalog;
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+            style::{Color, Modifier},
+        };
+
+        let catalog = FishCatalog::from_json(
+            r#"{
+                "fish": [
+                    {"name": "Pond Legend", "rarity": "Legendary", "baits": ["None"], "zones": ["Ponds"]},
+                    {"name": "Pond Floater", "rarity": "Common", "baits": ["None"], "zones": ["Ponds"]},
+                    {"name": "Pond Wormer", "rarity": "Rare", "baits": ["Worm"], "zones": ["Ponds"]},
+                    {"name": "Pond Glower", "rarity": "Epic", "baits": ["GlowWorm"], "zones": ["Ponds"], "time_periods": ["Night"]},
+                    {"name": "Pond Dawn", "rarity": "Common", "baits": ["GlowWorm"], "zones": ["Ponds"], "time_periods": ["Morning"]},
+                    {"name": "River Fish", "rarity": "Uncommon", "baits": ["Worm"], "zones": ["Kilima Rivers"]}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let mut app = App {
+            fish_catalog: catalog,
+            sub_menu: Some(SubMenu::Fishing(FishingState {
+                water_body_name: Some("DA_Fishing_Water_Village_Pond".to_string()),
+                ..FishingState::default()
+            })),
+            ..App::default()
+        };
+
+        let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+        // 15:00 game time: Night starts in 15 real minutes.
+        terminal
+            .draw(|f| crate::ui::ui_at(f, &mut app, 2250))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let screen: String = (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        for needle in [
+            " No Bait ",
+            " Worms ",
+            " Glow Worms ",
+            "Available now",
+            "Night (in 15 mins)",
+            "Morning (in 30 mins)",
+            "Pond Legend",
+            "Pond Floater",
+            "Pond Wormer",
+            "Pond Glower",
+            "Pond Dawn",
+        ] {
+            assert!(screen.contains(needle), "missing {needle}\n{screen}");
+        }
+        assert!(!screen.contains("River Fish"), "{screen}");
+        let night = screen.find("Night (in 15 mins)").unwrap();
+        let glower = screen.find("Pond Glower").unwrap();
+        let morning = screen.find("Morning (in 30 mins)").unwrap();
+        let dawn = screen.find("Pond Dawn").unwrap();
+        assert!(
+            night < glower && glower < morning && morning < dawn,
+            "{screen}"
+        );
+
+        let find = |needle: &str| -> (u16, u16) {
+            for y in 0..buffer.area.height {
+                let row: String = (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect();
+                if let Some(byte_index) = row.find(needle) {
+                    let x = row[..byte_index].chars().count() as u16;
+                    return (x, y);
+                }
+            }
+            panic!("{needle} not found");
+        };
+
+        // Availability headings are white for now and dark gray for later.
+        let (x, y) = find("Available now");
+        assert_eq!(buffer[(x, y)].fg, Color::White);
+        let (x, y) = find("Night (in 15 mins)");
+        assert_eq!(buffer[(x, y)].fg, Color::DarkGray);
+        let (x, y) = find("Morning (in 30 mins)");
+        assert_eq!(buffer[(x, y)].fg, Color::DarkGray);
+
+        // Fish names keep their rarity colour whether or not they are available.
+        let (x, y) = find(" Pond Legend");
+        assert_eq!(buffer[(x + 1, y)].fg, Color::Rgb(255, 165, 0));
+        let (x, y) = find(" Pond Floater");
+        assert_eq!(buffer[(x + 1, y)].fg, Color::White);
+        let (x, y) = find(" Pond Wormer");
+        assert_eq!(buffer[(x + 1, y)].fg, Color::LightBlue);
+        let (x, y) = find(" Pond Glower");
+        assert_eq!(buffer[(x + 1, y)].fg, Color::LightMagenta);
+        assert!(!buffer[(x + 1, y)].modifier.contains(Modifier::DIM));
+        let (x, y) = find(" Pond Dawn");
+        assert_eq!(buffer[(x + 1, y)].fg, Color::White);
+
+        // Bait block titles and borders use the bait accent colours.
+        for (title, color) in [
+            (" Worms ", Color::LightMagenta),
+            (" Glow Worms ", Color::LightGreen),
+        ] {
+            let (x, y) = find(title);
+            assert_eq!(buffer[(x, y)].fg, color, "{title} title color");
+            let mut corner = x;
+            while buffer[(corner, y)].symbol() != "┌" {
+                corner -= 1;
+            }
+            assert_eq!(buffer[(corner, y)].fg, color, "{title} border color");
+        }
+
+        // Once not fishing, the fish lists disappear again.
+        if let Some(SubMenu::Fishing(state)) = &mut app.sub_menu {
+            state.water_body_name = None;
+        }
+        terminal
+            .draw(|f| crate::ui::ui_at(f, &mut app, 2250))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let screen: String = (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(screen.contains(" Status | Not Fishing "), "{screen}");
+        assert!(!screen.contains("Pond Floater"), "{screen}");
+        assert!(!screen.contains(" No Bait "), "{screen}");
+    }
+
+    #[test]
+    fn fishing_status_flows_fish_names_horizontally() {
+        use crate::fish::FishCatalog;
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let catalog = FishCatalog::from_json(
+            r#"{
+                "fish": [
+                    {"name": "Fish 1", "rarity": "Common", "baits": ["None"], "zones": ["Ponds"]},
+                    {"name": "Fish 2", "rarity": "Uncommon", "baits": ["None"], "zones": ["Ponds"]},
+                    {"name": "Fish 3", "rarity": "Rare", "baits": ["None"], "zones": ["Ponds"]},
+                    {"name": "Fish 4", "rarity": "Epic", "baits": ["None"], "zones": ["Ponds"]},
+                    {"name": "Fish 5", "rarity": "Legendary", "baits": ["None"], "zones": ["Ponds"]},
+                    {"name": "Fish 6", "rarity": "Common", "baits": ["None"], "zones": ["Ponds"]}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let mut app = App {
+            fish_catalog: catalog,
+            sub_menu: Some(SubMenu::Fishing(FishingState {
+                water_body_name: Some("DA_Fishing_Water_Village_Pond".to_string()),
+                ..FishingState::default()
+            })),
+            ..App::default()
+        };
+
+        let mut terminal = Terminal::new(TestBackend::new(160, 20)).unwrap();
+        terminal.draw(|f| crate::ui::ui_at(f, &mut app, 0)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let screen: String = (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        // All fish are available (no time periods), so they share one heading
+        // and flow left-to-right in rarity order, separated by two spaces.
+        assert!(screen.contains("Available now"), "{screen}");
+        assert!(
+            screen.contains("Fish 5  Fish 4  Fish 3  Fish 2  Fish 1  Fish 6"),
+            "{screen}"
+        );
     }
 
     #[test]

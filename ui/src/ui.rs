@@ -6,7 +6,7 @@ use ratatui::{
     Frame,
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Stylize},
+    style::{Color, Modifier, Style, Stylize},
     symbols::border,
     text::{Line, Span},
     widgets::{
@@ -19,8 +19,19 @@ use crate::app::{
     App, BaitCounts, FishingState, MainMenuOption, StorageState, StorageTab,
     SubMenu::{Fishing, Storage},
 };
+use crate::fish::{BaitKind, FishCatalog, FishEntry, rarity_rank};
+use std::collections::BTreeMap;
 
 pub fn ui(frame: &mut Frame, app: &mut App) {
+    let unix_seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_secs());
+    ui_at(frame, app, unix_seconds);
+}
+
+/// Renders the UI for a specific real time. Tests use this to make the game
+/// clock (and therefore fish time windows) deterministic.
+pub(crate) fn ui_at(frame: &mut Frame, app: &mut App, unix_seconds: u64) {
     let title = match app
         .character_name
         .as_deref()
@@ -30,11 +41,9 @@ pub fn ui(frame: &mut Frame, app: &mut App) {
         None => " Palia Tools ".to_string(),
     };
     let title = Line::from(title.bold());
-    let unix_seconds = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_secs());
     let (hour, minute) = game_clock_from_unix(unix_seconds);
-    let clock = Line::from(format!(" {hour:02}:{minute:02} - {} ", time_period(hour)).bold());
+    let period = time_period(hour);
+    let clock = Line::from(format!(" {hour:02}:{minute:02} - {period} ").bold());
 
     let instructions = Line::from(vec![
         " Navigate ".into(),
@@ -59,9 +68,10 @@ pub fn ui(frame: &mut Frame, app: &mut App) {
     let area = block.inner(frame.area());
     let buf = frame.buffer_mut();
     let storage_is_cached = app.storage_is_cached;
+    let fish_catalog = &app.fish_catalog;
     match &mut app.sub_menu {
         None => main_menu(area, buf, app),
-        Some(Fishing(state)) => fishing(area, buf, state),
+        Some(Fishing(state)) => fishing(area, buf, state, fish_catalog, period, hour, minute),
         Some(Storage(state)) => storage(area, buf, state, storage_is_cached),
     }
 
@@ -77,16 +87,49 @@ fn main_menu(area: Rect, buf: &mut Buffer, app: &mut App) {
     StatefulWidget::render(list, area, buf, &mut state);
 }
 
-fn fishing(area: Rect, buf: &mut Buffer, state: &mut FishingState) {
-    let status_height = if state.bait_counts.is_some() { 2 } else { 3 };
+fn fishing(
+    area: Rect,
+    buf: &mut Buffer,
+    state: &mut FishingState,
+    catalog: &FishCatalog,
+    period: &str,
+    hour: u32,
+    minute: u32,
+) {
+    let groups = catalog.for_zone(state.water_body_name.as_deref());
+    let fishing = state.water_body_name.is_some();
+    let block_widths = bait_block_widths(area.width);
+    let all_lines: [Vec<Line<'static>>; 3] = std::array::from_fn(|index| {
+        bait_lines(&groups[index], block_widths[index], period, hour, minute)
+    });
+    let max_rows = all_lines.iter().map(Vec::len).max().unwrap_or(1);
+    let status_height = if fishing {
+        // Outer border (2) plus the inner bait blocks' borders (2) and rows.
+        // The log keeps at least one line; the status block gets the rest.
+        (max_rows as u16 + 4).min(area.height.saturating_sub(1))
+    } else if state.bait_counts.is_some() {
+        2
+    } else {
+        3
+    };
     let [bait_area, log_area] =
-        Layout::vertical([Constraint::Length(status_height), Constraint::Min(0)]).areas(area);
-    bait_status(
-        bait_area,
-        buf,
-        state.water_body_name.as_deref(),
-        state.bait_counts,
-    );
+        Layout::vertical([Constraint::Length(status_height), Constraint::Min(1)]).areas(area);
+    if fishing {
+        fishing_status(
+            bait_area,
+            buf,
+            state.water_body_name.as_deref(),
+            state.bait_counts,
+            &all_lines,
+        );
+    } else {
+        bait_status(
+            bait_area,
+            buf,
+            state.water_body_name.as_deref(),
+            state.bait_counts,
+        );
+    }
 
     let mut block = Block::bordered().title(Line::from(" Fishing Log ").bold().left_aligned());
     let list_area = block.inner(log_area);
@@ -141,10 +184,7 @@ fn fishing(area: Rect, buf: &mut Buffer, state: &mut FishingState) {
     }
 }
 
-/// Renders the current fishing location and bait counts in the status block
-/// title above the fishing log. The zone is blue, worm counts pink, and
-/// glow-worm counts green to match the in-game bait colors.
-fn bait_status(area: Rect, buf: &mut Buffer, water_body: Option<&str>, counts: Option<BaitCounts>) {
+fn status_title(water_body: Option<&str>, counts: Option<BaitCounts>) -> Line<'static> {
     let mut spans = vec![" Status ".bold(), "| ".into()];
     match water_body {
         Some(id) => spans.extend([
@@ -164,13 +204,175 @@ fn bait_status(area: Rect, buf: &mut Buffer, water_body: Option<&str>, counts: O
         ]);
     }
     spans.push(" ".into());
-    let block = Block::bordered().title(Line::from(spans).left_aligned());
+    Line::from(spans).left_aligned()
+}
+
+/// Renders the current fishing location and bait counts in the status block
+/// title above the fishing log. The zone is blue, worm counts pink, and
+/// glow-worm counts green to match the in-game bait colors.
+fn bait_status(area: Rect, buf: &mut Buffer, water_body: Option<&str>, counts: Option<BaitCounts>) {
+    let block = Block::bordered().title(status_title(water_body, counts));
     let body = if counts.is_some() {
         Line::from("")
     } else {
         Line::from(" Waiting for bag data... ".italic().gray())
     };
     Paragraph::new(body).block(block).render(area, buf);
+}
+
+fn bait_block_widths(area_width: u16) -> [u16; 3] {
+    let inner_width = area_width.saturating_sub(2);
+    let [none_area, worm_area, glow_area] =
+        Layout::horizontal([Constraint::Ratio(1, 3); 3]).areas(Rect::new(0, 0, inner_width, 1));
+    [
+        none_area.width.saturating_sub(2),
+        worm_area.width.saturating_sub(2),
+        glow_area.width.saturating_sub(2),
+    ]
+}
+
+/// Builds the non-bordered content of one bait block: fish grouped under
+/// availability headings, with names flowing left-to-right and wrapping.
+fn bait_lines(
+    fish: &[&FishEntry],
+    inner_width: u16,
+    period: &str,
+    hour: u32,
+    minute: u32,
+) -> Vec<Line<'static>> {
+    if fish.is_empty() {
+        return vec![Line::from(" (none) ".italic().gray())];
+    }
+
+    let mut available_now: Vec<&FishEntry> = Vec::new();
+    let mut future: BTreeMap<(u32, &'static str), Vec<&FishEntry>> = BTreeMap::new();
+    let mut later: Vec<&FishEntry> = Vec::new();
+    for &entry in fish {
+        if entry.available_at(period) {
+            available_now.push(entry);
+        } else if let Some((next, minutes)) = entry.next_period(hour, minute) {
+            future.entry((minutes, next)).or_default().push(entry);
+        } else {
+            later.push(entry);
+        }
+    }
+
+    let mut sections: Vec<(String, Color, Vec<&FishEntry>)> = Vec::new();
+    if !available_now.is_empty() {
+        sections.push(("Available now".to_string(), Color::White, available_now));
+    }
+    for ((minutes, next), fish) in future {
+        sections.push((
+            format!("{next} (in {})", minutes_label(minutes)),
+            Color::DarkGray,
+            fish,
+        ));
+    }
+    if !later.is_empty() {
+        sections.push(("Later".to_string(), Color::DarkGray, later));
+    }
+
+    let mut lines = Vec::new();
+    for (index, (heading, color, section_fish)) in sections.into_iter().enumerate() {
+        if index > 0 {
+            lines.push(Line::from(""));
+        }
+        let heading = Span::styled(
+            format!(" {heading}"),
+            Style::default().fg(color).add_modifier(Modifier::BOLD),
+        );
+        lines.push(Line::from(heading));
+        lines.extend(fish_name_lines(&section_fish, inner_width));
+    }
+    lines
+}
+
+fn fish_name_lines(fish: &[&FishEntry], width: u16) -> Vec<Line<'static>> {
+    let width = width as usize;
+    let mut lines = Vec::new();
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut used = 0usize;
+    for entry in fish {
+        let name_len = entry.name.chars().count();
+        let style = Style::default().fg(rarity_color(entry.rarity.as_deref()));
+        if spans.is_empty() {
+            spans.push(" ".into());
+            used = 1 + name_len;
+        } else if used + 2 + name_len <= width {
+            spans.push("  ".into());
+            used += 2 + name_len;
+        } else {
+            lines.push(Line::from(std::mem::take(&mut spans)));
+            spans.push(" ".into());
+            used = 1 + name_len;
+        }
+        spans.push(Span::styled(entry.name.clone(), style));
+    }
+    if !spans.is_empty() {
+        lines.push(Line::from(spans));
+    }
+    lines
+}
+
+/// Renders the status block while fishing: three horizontal blocks of fish in
+/// the active water-body group, grouped by required bait.
+fn fishing_status(
+    area: Rect,
+    buf: &mut Buffer,
+    water_body: Option<&str>,
+    counts: Option<BaitCounts>,
+    lines: &[Vec<Line<'static>>; 3],
+) {
+    let block = Block::bordered().title(status_title(water_body, counts));
+    let inner = block.inner(area);
+    block.render(area, buf);
+
+    let [none_area, worm_area, glow_area] =
+        Layout::horizontal([Constraint::Ratio(1, 3); 3]).areas(inner);
+    let areas = [none_area, worm_area, glow_area];
+    for (index, bait) in BaitKind::ALL.into_iter().enumerate() {
+        render_bait_block(areas[index], buf, bait, &lines[index]);
+    }
+}
+
+fn render_bait_block(area: Rect, buf: &mut Buffer, bait: BaitKind, lines: &[Line<'static>]) {
+    let accent = bait_style(bait);
+    let title = Line::from(Span::styled(
+        format!(" {} ", bait.title()),
+        accent.add_modifier(Modifier::BOLD),
+    ))
+    .left_aligned();
+    let block = Block::bordered().title(title).border_style(accent);
+    let body_area = block.inner(area);
+    block.render(area, buf);
+    Paragraph::new(lines.to_vec()).render(body_area, buf);
+}
+
+fn minutes_label(minutes: u32) -> String {
+    if minutes == 1 {
+        "1 min".to_string()
+    } else {
+        format!("{minutes} mins")
+    }
+}
+
+fn bait_style(bait: BaitKind) -> Style {
+    match bait {
+        BaitKind::None => Style::default(),
+        BaitKind::Worm => Style::default().fg(Color::LightMagenta),
+        BaitKind::GlowWorm => Style::default().fg(Color::LightGreen),
+    }
+}
+
+fn rarity_color(rarity: Option<&str>) -> Color {
+    match rarity_rank(rarity) {
+        5 => Color::Rgb(255, 165, 0),
+        4 => Color::LightMagenta,
+        3 => Color::LightBlue,
+        2 => Color::LightGreen,
+        1 => Color::White,
+        _ => Color::Gray,
+    }
 }
 
 fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState, cached: bool) {

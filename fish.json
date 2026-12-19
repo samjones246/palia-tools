@@ -1,0 +1,1885 @@
+{
+  "fish": [
+    {
+      "name": "Bahari Bass",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Bahari Coast"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Barracuda",
+      "rarity": "Uncommon",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Bahari Coast"
+      ],
+      "time_periods": [
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Sardine",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Bahari Coast"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Bahari Bream",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Bahari Coast"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Blue Marlin",
+      "rarity": "Rare",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Bahari Coast"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Bluefin Tuna",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Bahari Coast"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Ribbontail Ray",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Bahari Coast"
+      ],
+      "time_periods": [
+        "Morning",
+        "Evening"
+      ]
+    },
+    {
+      "name": "Black Sea Bass",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Bahari Coast"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Blue Spotted Ray",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Bahari Coast"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening"
+      ]
+    },
+    {
+      "name": "Cactus Moray",
+      "rarity": "Uncommon",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Bahari Coast"
+      ],
+      "time_periods": [
+        "Day",
+        "Night"
+      ]
+    },
+    {
+      "name": "Long Nosed Unicorn Fish",
+      "rarity": "Epic",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Bahari Coast"
+      ],
+      "time_periods": [
+        "Day"
+      ]
+    },
+    {
+      "name": "Yellowfin Tuna",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Bahari Coast"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Dawnray",
+      "rarity": "Uncommon",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning"
+      ]
+    },
+    {
+      "name": "Duskray",
+      "rarity": "Uncommon",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Evening"
+      ]
+    },
+    {
+      "name": "Rosy Bitterling",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Silvery Minnow",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Yellow Perch",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Cutthroat Trout",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Kilima Redfin",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Oily Anchovy",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Paddlefish",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening"
+      ]
+    },
+    {
+      "name": "Thundering Eel",
+      "rarity": "Rare",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Willow Lamprey",
+      "rarity": "Rare",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Night"
+      ]
+    },
+    {
+      "name": "Bahari Pike",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Chub",
+      "rarity": "Uncommon",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Fathead Minnow",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Honey Loach",
+      "rarity": "Uncommon",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Day",
+        "Night"
+      ]
+    },
+    {
+      "name": "Stormray",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Evening"
+      ]
+    },
+    {
+      "name": "Swordfin Eel",
+      "rarity": "Epic",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Bahari Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Eyeless Minnow",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Caves"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Umbran Carp",
+      "rarity": "Uncommon",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Caves"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Albino Eel",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Caves"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Bat Ray",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Caves"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Mutated Angler",
+      "rarity": "Rare",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Caves"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Blobfish",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Caves"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Crimson Fangtooth",
+      "rarity": "Uncommon",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Caves"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Hypnotic Moray",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Caves"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Stonefish",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Caves"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Void Ray",
+      "rarity": "Epic",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Caves"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Bronze Bluegill",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Elderwood Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Mini Mullet",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Elderwood Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Devilfish",
+      "rarity": "Rare",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Elderwood Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Palian Betta",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Elderwood Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Starry Bitterling",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Elderwood Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Angelfish",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Elderwood Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening"
+      ]
+    },
+    {
+      "name": "Inyrevn Mermaid",
+      "rarity": "Epic",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Elderwood Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Mossyfin",
+      "rarity": "Uncommon",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Elderwood Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Turn Pike",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Elderwood Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Umbraan Betta",
+      "rarity": "Uncommon",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Elderwood Freshwater"
+      ],
+      "time_periods": [
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Tinfin",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Elderwood Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Toadstool Floatfish",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Elderwood Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Ancient Koi",
+      "rarity": "Rare",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Elderwood Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Midnight Floatfish",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Elderwood Saltwater"
+      ],
+      "time_periods": [
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Sabertoothed Anchovy",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Elderwood Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Eleroo Eel",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Elderwood Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Lake Shark",
+      "rarity": "Uncommon",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Elderwood Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Majiri-of-War",
+      "rarity": "Epic",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Elderwood Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Evening"
+      ]
+    },
+    {
+      "name": "Maws",
+      "rarity": "Legendary",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Elderwood Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Piksii Floatfish",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Elderwood Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Night"
+      ]
+    },
+    {
+      "name": "Gillyfin",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Kilima Lake"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Largemouth Bass",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Kilima Lake"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Painted Perch",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Kilima Lake"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Prism Trout",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Kilima Lake"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day"
+      ]
+    },
+    {
+      "name": "Shimmerfin",
+      "rarity": "Rare",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Kilima Lake"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Smallmouth Bass",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Kilima Lake"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Striped Sturgeon",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Kilima Lake"
+      ],
+      "time_periods": [
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Alligator Gar",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Kilima Lake"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Ancient Fish",
+      "rarity": "Epic",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Kilima Lake"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Beluga Sturgeon",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Kilima Lake"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Enchanted Pupfish",
+      "rarity": "Uncommon",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Kilima Lake"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Giant Kilima Stingray",
+      "rarity": "Epic",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Kilima Lake"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening"
+      ]
+    },
+    {
+      "name": "Midnight Paddlefish",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Kilima Lake"
+      ],
+      "time_periods": [
+        "Night"
+      ]
+    },
+    {
+      "name": "Channel Catfish",
+      "rarity": "Uncommon",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Rainbow Trout",
+      "rarity": "Uncommon",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Silver Salmon",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Spotted Bullhead",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Striped Dace",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Energized Piranha",
+      "rarity": "Rare",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Freshwater Eel",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Golden Salmon",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day"
+      ]
+    },
+    {
+      "name": "Radiant Sunfish",
+      "rarity": "Rare",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Red-bellied Piranha",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Stickleback",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day"
+      ]
+    },
+    {
+      "name": "Crucian Carp",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Flametongue Ray",
+      "rarity": "Epic",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day"
+      ]
+    },
+    {
+      "name": "Indigo Lamprey",
+      "rarity": "Uncommon",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Kenli's Carp",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Kilima Grayling",
+      "rarity": "Uncommon",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Platinum Chad",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Kilima Rivers"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Calico Koi",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Ponds"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Cantankerous Koi",
+      "rarity": "Uncommon",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Ponds"
+      ],
+      "time_periods": [
+        "Day",
+        "Night"
+      ]
+    },
+    {
+      "name": "Mudminnow",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Ponds"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Fairy Carp",
+      "rarity": "Rare",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Ponds"
+      ],
+      "time_periods": [
+        "Morning",
+        "Evening"
+      ]
+    },
+    {
+      "name": "Kilima Catfish",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Ponds"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Mirror Carp",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Ponds"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Orange Bluegill",
+      "rarity": "Common",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Ponds"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Cloudfish",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Ponds"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day"
+      ]
+    },
+    {
+      "name": "Giant Goldfish",
+      "rarity": "Epic",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Ponds"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Mottled Gobi",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Ponds"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Scarlet Koi",
+      "rarity": "Common",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Ponds"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Stalking Catfish",
+      "rarity": "Uncommon",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Ponds"
+      ],
+      "time_periods": [
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Enfield Eel",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Royal Highlands Freshwater"
+      ],
+      "time_periods": [
+        "Night"
+      ]
+    },
+    {
+      "name": "Highland Sturgeon",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Royal Highlands Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Sillyfin",
+      "rarity": "Common",
+      "baits": [
+        "None",
+        "Worm"
+      ],
+      "zones": [
+        "Royal Highlands Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Kestra Eel",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm",
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Freshwater"
+      ],
+      "time_periods": [
+        "Night"
+      ]
+    },
+    {
+      "name": "Ragdoll Sturgeon",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm"
+      ],
+      "zones": [
+        "Royal Highlands Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Amber Moray",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Freshwater"
+      ],
+      "time_periods": [
+        "Night"
+      ]
+    },
+    {
+      "name": "Copper Sturgeon",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Freshwater"
+      ],
+      "time_periods": [
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Dart Eel",
+      "rarity": "Epic",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Freshwater"
+      ],
+      "time_periods": [
+        "Night"
+      ]
+    },
+    {
+      "name": "Jade Koi",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Royal Betta",
+      "rarity": "Uncommon",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Freshwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Charged Cardinal",
+      "rarity": "Uncommon",
+      "baits": [
+        "None",
+        "Worm",
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Green Anchovy",
+      "rarity": "Common",
+      "baits": [
+        "None",
+        "Worm"
+      ],
+      "zones": [
+        "Royal Highlands Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Highland Swiftscale",
+      "rarity": "Common",
+      "baits": [
+        "None"
+      ],
+      "zones": [
+        "Royal Highlands Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Major Manta",
+      "rarity": "Uncommon",
+      "baits": [
+        "None",
+        "Worm",
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening"
+      ]
+    },
+    {
+      "name": "Muddy Manta",
+      "rarity": "Common",
+      "baits": [
+        "None",
+        "Worm"
+      ],
+      "zones": [
+        "Royal Highlands Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening"
+      ]
+    },
+    {
+      "name": "Lesser Snakehead",
+      "rarity": "Uncommon",
+      "baits": [
+        "Worm",
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Fairy Manta",
+      "rarity": "Epic",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening"
+      ]
+    },
+    {
+      "name": "Heather Manta",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening"
+      ]
+    },
+    {
+      "name": "Highland Floatfish",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Highland Shark",
+      "rarity": "Legendary",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    },
+    {
+      "name": "Ooh Barracuda",
+      "rarity": "Rare",
+      "baits": [
+        "GlowWorm"
+      ],
+      "zones": [
+        "Royal Highlands Saltwater"
+      ],
+      "time_periods": [
+        "Morning",
+        "Day",
+        "Evening",
+        "Night"
+      ]
+    }
+  ]
+}
