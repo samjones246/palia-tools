@@ -148,6 +148,15 @@ impl FishCatalog {
         }
         groups
     }
+
+    /// Rarity of the named fish, if the catalog knows it. Log lines only carry
+    /// display names, so this is how they pick up rarity colours.
+    pub fn rarity_of(&self, name: &str) -> Option<&str> {
+        self.fish
+            .iter()
+            .find(|entry| entry.name == name)
+            .and_then(|entry| entry.rarity.as_deref())
+    }
 }
 
 pub fn default_path() -> PathBuf {

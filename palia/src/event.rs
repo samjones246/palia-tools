@@ -1,6 +1,5 @@
 use std::time::{Duration, Instant};
 
-use chrono::TimeZone;
 use serde::{Deserialize, Serialize};
 
 use crate::{Inventory, InventoryKind, water_body::group_name};
@@ -99,10 +98,10 @@ pub struct ExtraLoot {
 impl ExtraLoot {
     pub fn describe(&self) -> String {
         format!(
-            "extra loot: {}x {}{}",
+            "↳ {}× {}{}",
             self.quantity,
             self.item_name,
-            if self.is_starred { " *" } else { "" },
+            if self.is_starred { " ★" } else { "" },
         )
     }
 }
@@ -124,41 +123,45 @@ pub struct Catch {
 }
 
 impl Catch {
+    /// Outcome glyph: `✗` when the fish escaped, `★` for a starred catch, and
+    /// a blank otherwise.
+    pub fn outcome_marker(&self) -> &'static str {
+        if !self.is_success {
+            "✗"
+        } else if self.is_starred {
+            "★"
+        } else {
+            " "
+        }
+    }
+
+    /// Water-body group name, or "Unknown".
+    pub fn zone_label(&self) -> &str {
+        self.water_body_name
+            .as_deref()
+            .map_or("Unknown", group_name)
+    }
+
+    /// Bait as shown in the log: "Worm", "Glow Worm", or "No bait".
+    pub fn bait_label(&self) -> &str {
+        match self.bait.as_deref() {
+            Some("Worm") => "Worm",
+            Some("GlowWorm") => "Glow Worm",
+            Some(other) => other,
+            None => "No bait",
+        }
+    }
+
+    /// Single-line console rendering: `05:18  ★ Mirror Carp · Ponds · Worm`.
     pub fn describe(&self) -> String {
         let (h, m) = self.game_time;
         format!(
-            "[{}][{:02}:{:02}/{}] {}: {}{}from {}, bait: {}",
-            chrono::Utc
-                .timestamp_millis_opt(self.real_time_ms)
-                .map(|dt| dt.format("%Y-%m-%d %H:%M:%S"))
-                .unwrap(),
-            h,
-            m,
-            self.time_period.as_deref().unwrap_or("Unknown"),
-            if self.is_success {
-                "Success"
-            } else {
-                "Failure"
-            },
+            "{h:02}:{m:02}  {} {} · {} · {}",
+            self.outcome_marker(),
             self.fish_name.as_deref().unwrap_or("Unknown"),
-            if self.is_starred { " * " } else { " " },
-            self.water_body_name
-                .as_deref()
-                .map_or("Unknown", group_name),
-            self.bait.as_deref().unwrap_or("None"),
+            self.zone_label(),
+            self.bait_label(),
         )
-    }
-
-    /// Lines printed by the reader for one catch: the catch itself followed
-    /// by one indented line per extra loot item.
-    pub fn log_lines(&self) -> Vec<String> {
-        let mut lines = vec![self.describe()];
-        lines.extend(
-            self.extra_loot
-                .iter()
-                .map(|loot| format!(" - {}", loot.describe())),
-        );
-        lines
     }
 }
 
@@ -189,8 +192,44 @@ mod tests {
         };
 
         let line = catch.describe();
-        assert!(line.contains("from Bahari Rivers"), "{line}");
+        assert!(line.contains("· Bahari Rivers"), "{line}");
         assert!(!line.contains("DA_Fishing_Water"), "{line}");
+        assert_eq!(line, "12:00    Bahari Pike · Bahari Rivers · Worm");
+    }
+
+    #[test]
+    fn catch_description_marks_escapes_and_stars() {
+        let mut catch = Catch {
+            real_time_ms: 0,
+            game_time: (21, 45),
+            time_period: Some("Night".to_string()),
+            character_name: None,
+            fish_name: Some("Mottled Gobi".to_string()),
+            is_starred: false,
+            water_body_name: Some("DA_Fishing_Water_Village_Pond".to_string()),
+            bait: Some("GlowWorm".to_string()),
+            is_success: false,
+            extra_loot: vec![],
+        };
+        assert_eq!(
+            catch.describe(),
+            "21:45  ✗ Mottled Gobi · Ponds · Glow Worm"
+        );
+
+        catch.is_success = true;
+        catch.is_starred = true;
+        catch.bait = None;
+        assert_eq!(catch.describe(), "21:45  ★ Mottled Gobi · Ponds · No bait");
+    }
+
+    #[test]
+    fn extra_loot_describes_quantity_and_star() {
+        let loot = ExtraLoot {
+            item_name: "Coin".to_string(),
+            is_starred: true,
+            quantity: 2,
+        };
+        assert_eq!(loot.describe(), "↳ 2× Coin ★");
     }
 
     #[test]

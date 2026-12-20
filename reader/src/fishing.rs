@@ -4,7 +4,7 @@ use palia::{ITEM_GLOW_WORM, ITEM_WORM, Inventory, InventoryKind, Item};
 use crate::{
     events::EventSender,
     logger::{CatchEvent, ExtraLootEvent, Logger},
-    palia::{AValeriaCharacter, FishingAction, FishingResult},
+    palia::{AValeriaCharacter, FishingAction, FishingResult, UFishingComponent},
     player::PlayerModule,
     remote::Ctx,
     world::WorldModule,
@@ -24,6 +24,13 @@ pub struct FishingCache {
     pub water_body_config_asset: Option<String>,
     pub bait_counts: Option<(i32, i32)>,
     pub inventory_snapshot: Option<Inventory>,
+    /// Display name of the fish the client is currently reeling, resolved from
+    /// the fishing component's start params. Used to name failed catches, whose
+    /// fish never reaches the inventory.
+    fish_name: Option<String>,
+    /// Why the last name resolution failed, for a one-line diagnostic at catch
+    /// time. Cleared alongside `fish_name`.
+    fish_name_miss: Option<&'static str>,
 }
 
 #[derive(Debug)]
@@ -55,6 +62,19 @@ impl FishingState {
 
         if let Some(asset) = water_body_config_asset.clone() {
             cache.water_body_config_asset = Some(asset);
+        }
+
+        // The current fish is known on the client as soon as the cast starts, so
+        // it can name a catch even when the reel fails and nothing is added to
+        // the inventory. A fresh cast clears whatever the previous one resolved.
+        if vs.state == FishingAction::AimingCast {
+            cache.fish_name = None;
+            cache.fish_name_miss = None;
+        } else if cache.fish_name.is_none() {
+            match resolve_fish_name(ctx, &comp) {
+                Ok(name) => cache.fish_name = Some(name),
+                Err(miss) => cache.fish_name_miss = Some(miss),
+            }
         }
 
         if vs.state == FishingAction::Waiting && cache.inventory_snapshot.is_none() {
@@ -143,6 +163,30 @@ impl FishingState {
                         quantity: **quantity,
                     })
                     .collect();
+                // The inventory holds the fish on a success; a failed reel never
+                // adds one, so fall back to the fish the client started reeling.
+                let inventory_fish_name = caught_fish
+                    .as_ref()
+                    .map(|item| item.display_name().to_string());
+                if cache.fish_name.is_none() {
+                    eprintln!(
+                        "fish name from start params unresolved ({}); {} (blueprint {:?})",
+                        cache
+                            .fish_name_miss
+                            .unwrap_or("no resolution attempt recorded"),
+                        if inventory_fish_name.is_some() {
+                            "using the caught inventory item"
+                        } else {
+                            "falling back to the blueprint"
+                        },
+                        self.fish_blueprint.as_deref().unwrap_or("?"),
+                    );
+                }
+                let fish_name = choose_fish_name(
+                    inventory_fish_name,
+                    cache.fish_name.clone(),
+                    self.fish_blueprint.clone(),
+                );
                 let (game_time, time_period) = world.current_time(ctx).unzip();
                 let character_name = ch.character_name.resolve(ctx);
                 let ev = CatchEvent {
@@ -162,9 +206,7 @@ impl FishingState {
                     game_time: palia::game_clock(ev.game_time.unwrap_or_default()),
                     time_period: ev.time_period.clone(),
                     character_name,
-                    fish_name: caught_fish
-                        .map(|item| item.display_name().to_string())
-                        .or_else(|| self.fish_blueprint.clone()),
+                    fish_name,
                     is_starred,
                     water_body_name: ev.water_body.clone(),
                     bait: ev.bait.clone(),
@@ -199,5 +241,59 @@ impl FishingState {
             _ => {}
         }
         cache.inventory_snapshot = None;
+        cache.fish_name = None;
+        cache.fish_name_miss = None;
+    }
+}
+
+/// Picks the name shown for a catch: the item added to the inventory (a
+/// successful reel), then the fish the client started reeling (needed when a
+/// failed reel adds nothing), then the stable blueprint name.
+fn choose_fish_name(
+    inventory_name: Option<String>,
+    config_name: Option<String>,
+    blueprint: Option<String>,
+) -> Option<String> {
+    inventory_name.or(config_name).or(blueprint)
+}
+
+/// Resolves the display name of the fish the client is currently reeling from
+/// the fishing component's start params. Returns why it failed when it can't.
+fn resolve_fish_name(ctx: &Ctx, comp: &UFishingComponent) -> Result<String, &'static str> {
+    let params = &comp.start_fishing_params.fish_to_catch;
+    if params.is_null() {
+        return Err("start fishing params hold no fish to catch");
+    }
+    let config = params
+        .get(ctx)
+        .ok_or("start fishing params hold no fish to catch")?;
+    let item_type = config
+        .item_type
+        .get(ctx)
+        .ok_or("fish config has no resolvable item type")?;
+    item_type
+        .display_name
+        .resolve(ctx)
+        .filter(|name| !name.is_empty())
+        .ok_or("fish item type has no display name")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::choose_fish_name;
+
+    #[test]
+    fn catch_name_prefers_inventory_then_config_then_blueprint() {
+        let s = |text: &str| Some(text.to_string());
+        assert_eq!(
+            choose_fish_name(s("Inventory"), s("Config"), s("Blueprint")),
+            s("Inventory")
+        );
+        assert_eq!(
+            choose_fish_name(None, s("Config"), s("Blueprint")),
+            s("Config")
+        );
+        assert_eq!(choose_fish_name(None, None, s("Blueprint")), s("Blueprint"));
+        assert_eq!(choose_fish_name(None, None, None), None);
     }
 }

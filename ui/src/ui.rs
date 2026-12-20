@@ -1,5 +1,6 @@
 use enum_iterator::all;
 use itertools::Itertools;
+use palia::event::Catch;
 use palia::water_body::group_name;
 use palia::{game_clock_from_unix, time_period};
 use ratatui::{
@@ -134,7 +135,6 @@ fn fishing(
     let mut block = Block::bordered().title(Line::from(" Fishing Log ").bold().left_aligned());
     let list_area = block.inner(log_area);
 
-    state.clamp_selection();
     if state.events.is_empty() {
         Paragraph::new(" No fishing events yet. ".italic().gray())
             .block(block)
@@ -144,11 +144,15 @@ fn fishing(
 
     let visible_rows = list_area.height as usize;
     let offset = state.normalize_offset(visible_rows);
-    let mut rows: Vec<(usize, String)> = Vec::new();
+    let mut rows: Vec<(usize, Line<'static>)> = Vec::new();
     for (catch_index, catch) in state.events.iter().enumerate() {
-        for line in catch.log_lines() {
-            rows.push((catch_index, line));
-        }
+        rows.push((catch_index, catch_line(catch, catalog)));
+        rows.extend(
+            catch
+                .extra_loot
+                .iter()
+                .map(|loot| (catch_index, loot_line(loot))),
+        );
     }
     let total_rows = rows.len();
 
@@ -162,14 +166,7 @@ fn fishing(
     let progress = format!(" {first_catch}-{last_catch} of {} ", state.events.len());
     block = block.title_bottom(Line::from(progress).right_aligned());
 
-    let items = rows.into_iter().map(|(catch_index, line)| {
-        let item = ListItem::new(Line::from(line));
-        if catch_index == state.selected_index {
-            item.style(Modifier::REVERSED)
-        } else {
-            item
-        }
-    });
+    let items = rows.into_iter().map(|(_, line)| ListItem::new(line));
     let list = List::new(items).block(block);
     let mut list_state = ListState::default().with_offset(offset);
     StatefulWidget::render(list, log_area, buf, &mut list_state);
@@ -364,6 +361,7 @@ fn bait_style(bait: BaitKind) -> Style {
     }
 }
 
+/// Rarity colours; Legendary is orange.
 fn rarity_color(rarity: Option<&str>) -> Color {
     match rarity_rank(rarity) {
         5 => Color::Rgb(255, 165, 0),
@@ -373,6 +371,75 @@ fn rarity_color(rarity: Option<&str>) -> Color {
         1 => Color::White,
         _ => Color::Gray,
     }
+}
+
+/// Gold used for the starred marker in the log.
+const STAR_COLOR: Color = Color::Rgb(255, 215, 0);
+
+/// Renders one catch as a coloured fishing-log line:
+///
+/// ```text
+/// 05:18  Mirror Carp · Ponds · Worm
+/// 05:18  ★ Beluga Sturgeon · Kilima Lake · Glow Worm
+/// 05:18  ✗ Mottled Gobi · Ponds · Worm
+/// ```
+///
+/// The game time is dimmed, the outcome glyph is gold for a star and dark red
+/// for an escape, fish names take their rarity colour (or dark red when the
+/// fish escaped), and the zone and separators are muted. The bait keeps the
+/// same accent colour as the bait blocks.
+fn catch_line(catch: &Catch, catalog: &FishCatalog) -> Line<'static> {
+    let (hour, minute) = catch.game_time;
+    let fish_name = catch.fish_name.as_deref().unwrap_or("Unknown");
+    let failed = !catch.is_success;
+
+    let muted = Style::default().fg(Color::DarkGray);
+    let failed_style = Style::default().fg(Color::Red);
+    let name_style = if failed {
+        failed_style
+    } else {
+        Style::default().fg(rarity_color(catalog.rarity_of(fish_name)))
+    };
+    let marker_style = if failed {
+        failed_style
+    } else {
+        Style::default().fg(STAR_COLOR)
+    };
+    let bait_span = match catch.bait.as_deref() {
+        Some("Worm") => Span::styled(catch.bait_label().to_string(), bait_style(BaitKind::Worm)),
+        Some("GlowWorm") => Span::styled(
+            catch.bait_label().to_string(),
+            bait_style(BaitKind::GlowWorm),
+        ),
+        _ => Span::styled(catch.bait_label().to_string(), Style::default()),
+    };
+
+    Line::from(vec![
+        Span::styled(format!("{hour:02}:{minute:02}"), muted),
+        "  ".into(),
+        Span::styled(catch.outcome_marker(), marker_style),
+        " ".into(),
+        Span::styled(fish_name.to_string(), name_style),
+        Span::styled(" · ", muted),
+        Span::styled(catch.zone_label().to_string(), muted),
+        Span::styled(" · ", muted),
+        bait_span,
+    ])
+}
+
+/// Renders extra loot beneath its catch, aligned with the fish name:
+/// `       ↳ 2× Coin`.
+fn loot_line(loot: &palia::event::ExtraLoot) -> Line<'static> {
+    let muted = Style::default().fg(Color::DarkGray);
+    let mut spans = vec![
+        Span::styled("       ↳ ", muted),
+        Span::styled(format!("{}× ", loot.quantity), muted),
+    ];
+    if loot.is_starred {
+        spans.push(Span::styled("★ ", Style::default().fg(STAR_COLOR)));
+    }
+    spans.push(Span::styled(loot.item_name.clone(), Style::default()));
+    Line::from(spans)
 }
 
 fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState, cached: bool) {

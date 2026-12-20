@@ -115,7 +115,22 @@ remote_struct! {
 remote_struct! {
     pub struct UFishingComponent [size = 0x09C0] {
         0x00F0 => pub view_state_on_server: FFishingMinigameViewState,
+        0x07E0 => pub start_fishing_params: FStartFishingParams,
         0x08E8 => pub previous_source_water_body: WeakPtr<UValeriaWaterBodyComponent>,
+    }
+}
+
+remote_struct! {
+    /** struct FStartFishingParams */
+    pub struct FStartFishingParams [size = 0x0090] {
+        0x0008 => pub fish_to_catch: Ptr<UFishMinigameConfig>,
+    }
+}
+
+remote_struct! {
+    /** class UFishMinigameConfig */
+    pub struct UFishMinigameConfig [size = 0x03C0] {
+        0x0068 => pub item_type: SoftPtr<UItemTypeDefinitionAsset>,
     }
 }
 

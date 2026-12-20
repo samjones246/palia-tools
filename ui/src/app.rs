@@ -61,71 +61,48 @@ pub struct FishingState {
     pub bait_counts: Option<BaitCounts>,
     /// Raw `DA_Fishing_Water_*` asset ID, or None when not fishing.
     pub water_body_name: Option<String>,
-    pub selected_index: usize,
+    /// Index of the first visible log row. There is no selection, so this is
+    /// simply where the user has scrolled to.
     pub offset: usize,
 }
 
 impl FishingState {
+    /// Total log rows: one per catch, plus one per extra-loot line.
+    pub fn total_rows(&self) -> usize {
+        self.events
+            .iter()
+            .map(|catch| 1 + catch.extra_loot.len())
+            .sum()
+    }
+
     pub fn push_event(&mut self, catch: Catch) {
-        let anchored_to_top = self.selected_index == 0;
         let height = 1 + catch.extra_loot.len();
+        let at_top = self.offset == 0;
         self.events.insert(0, catch);
-        if anchored_to_top {
-            self.selected_index = 0;
-            self.offset = 0;
-        } else {
-            self.selected_index += 1;
+        if !at_top {
+            // Keep the catches already on screen in place by pushing the
+            // viewport down past the newly inserted rows.
             self.offset += height;
         }
     }
 
     pub fn cursor_up(&mut self) {
-        self.selected_index = self.selected_index.saturating_sub(1);
+        self.offset = self.offset.saturating_sub(1);
     }
 
     pub fn cursor_down(&mut self) {
-        let len = self.events.len();
-        self.selected_index = self
-            .selected_index
-            .saturating_add(1)
-            .min(len.saturating_sub(1));
+        self.offset = self.offset.saturating_add(1);
     }
 
-    pub fn clamp_selection(&mut self) {
-        let len = self.events.len();
-        self.selected_index = match len {
-            0 => 0,
-            _ => self.selected_index.min(len - 1),
-        };
-    }
-
-    /// Clamps the row offset and scrolls just enough to keep the selected
-    /// catch (including any extra-loot lines) fully visible.
+    /// Clamps the row offset so the log never scrolls past its end. There is
+    /// no selection to keep visible, so this only bounds the scroll.
     pub fn normalize_offset(&mut self, visible_rows: usize) -> usize {
-        self.clamp_selection();
-        if self.events.is_empty() || visible_rows == 0 {
+        if visible_rows == 0 {
             self.offset = 0;
             return 0;
         }
-
-        let mut total_rows = 0;
-        let mut selected_start = 0;
-        let mut selected_end = 0;
-        for (index, catch) in self.events.iter().enumerate() {
-            let height = 1 + catch.extra_loot.len();
-            if index == self.selected_index {
-                selected_start = total_rows;
-                selected_end = total_rows + height;
-            }
-            total_rows += height;
-        }
-
-        if selected_start < self.offset {
-            self.offset = selected_start;
-        } else if selected_end > self.offset + visible_rows {
-            self.offset = selected_end - visible_rows;
-        }
-        self.offset = self.offset.min(total_rows.saturating_sub(visible_rows));
+        let max_offset = self.total_rows().saturating_sub(visible_rows);
+        self.offset = self.offset.min(max_offset);
         self.offset
     }
 }
@@ -686,23 +663,21 @@ mod tests {
     }
 
     #[test]
-    fn fishing_log_anchors_at_top_when_top_selected() {
+    fn fishing_log_stays_at_top_while_new_catches_arrive() {
         let mut state = FishingState::default();
         state.push_event(test_catch("First"));
         state.push_event(test_catch("Second"));
 
         assert_eq!(state.events[0].fish_name.as_deref(), Some("Second"));
-        assert_eq!(state.selected_index, 0);
         assert_eq!(state.offset, 0);
     }
 
     #[test]
-    fn fishing_log_preserves_selected_catch_when_scrolled() {
+    fn fishing_log_keeps_scroll_position_when_scrolled_down() {
         let mut state = FishingState::default();
         for name in ["Oldest", "Middle", "Newest"] {
             state.push_event(test_catch(name));
         }
-        state.selected_index = 2;
         state.offset = 2;
 
         let mut newest = test_catch("Incoming");
@@ -713,9 +688,29 @@ mod tests {
         });
         state.push_event(newest);
 
-        assert_eq!(state.selected_index, 3);
+        // The new catch adds two rows above the viewport, so the offset moves
+        // down to keep the catches already on screen in place.
         assert_eq!(state.offset, 4);
         assert_eq!(state.events[3].fish_name.as_deref(), Some("Oldest"));
+    }
+
+    #[test]
+    fn fishing_log_scrolls_immediately_without_selection() {
+        let mut state = FishingState::default();
+        for name in ["A", "B", "C"] {
+            state.push_event(test_catch(name));
+        }
+
+        state.cursor_down();
+        assert_eq!(state.offset, 1);
+        state.cursor_up();
+        assert_eq!(state.offset, 0);
+        state.cursor_up();
+        assert_eq!(state.offset, 0);
+
+        // Scrolling is clamped to the end of the log (3 rows, 2 visible).
+        state.offset = 99;
+        assert_eq!(state.normalize_offset(2), 1);
     }
 
     #[test]
@@ -1394,11 +1389,133 @@ mod tests {
         let screen = screen_text(&terminal);
 
         let new_pos = screen.find("FishNew").expect("new catch missing");
-        let loot_pos = screen
-            .find("extra loot: 2x Coin")
-            .expect("extra loot missing");
+        let loot_pos = screen.find("↳ 2× Coin").expect("extra loot missing");
         let old_pos = screen.find("FishOld").expect("old catch missing");
         assert!(new_pos < loot_pos && loot_pos < old_pos, "{screen}");
         assert!(screen.contains("1-2 of 2"), "{screen}");
+    }
+
+    #[test]
+    fn fishing_log_colors_timestamp_outcome_fish_and_bait() {
+        use crate::fish::FishCatalog;
+        use ratatui::{
+            Terminal,
+            backend::TestBackend,
+            style::{Color, Modifier},
+        };
+
+        fn find(buffer: &ratatui::buffer::Buffer, needle: &str) -> (u16, u16) {
+            for y in 0..buffer.area.height {
+                let row: String = (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect();
+                if let Some(byte_index) = row.find(needle) {
+                    let x = row[..byte_index].chars().count() as u16;
+                    return (x, y);
+                }
+            }
+            panic!("{needle} not found");
+        }
+
+        let catalog = FishCatalog::from_json(
+            r#"{
+                "fish": [
+                    {"name": "Bahari Pike", "rarity": "Rare", "baits": ["Worm"], "zones": ["Bahari Rivers"]}
+                ]
+            }"#,
+        )
+        .unwrap();
+
+        let mut hit = test_catch("Bahari Pike");
+        hit.time_period = Some("Day".to_string());
+        hit.game_time = (14, 3);
+        hit.water_body_name = Some("DA_Fishing_Water_AZ1_River".to_string());
+        hit.bait = Some("Worm".to_string());
+        hit.is_starred = true;
+        hit.extra_loot.push(palia::event::ExtraLoot {
+            item_name: "Coin".to_string(),
+            is_starred: false,
+            quantity: 2,
+        });
+        let mut miss = test_catch("Mottled Gobi");
+        miss.is_success = false;
+        miss.time_period = Some("Night".to_string());
+        miss.game_time = (21, 45);
+        miss.water_body_name = Some("DA_Fishing_Water_AZ1_River".to_string());
+        miss.bait = Some("GlowWorm".to_string());
+
+        let mut app = App {
+            fish_catalog: catalog,
+            sub_menu: Some(SubMenu::Fishing(FishingState {
+                events: vec![miss, hit],
+                ..FishingState::default()
+            })),
+            ..App::default()
+        };
+
+        let mut terminal = Terminal::new(TestBackend::new(120, 20)).unwrap();
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let screen: String = (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        // Concise log format: game time, outcome glyph, fish, zone, bait.
+        assert!(
+            screen.contains("14:03  ★ Bahari Pike · Bahari Rivers · Worm"),
+            "{screen}"
+        );
+        assert!(
+            screen.contains("21:45  ✗ Mottled Gobi · Bahari Rivers · Glow Worm"),
+            "{screen}"
+        );
+        assert!(screen.contains("       ↳ 2× Coin"), "{screen}");
+        for absent in ["Success", "Failure", "bait:", "extra loot", "from "] {
+            assert!(
+                !screen.contains(absent),
+                "old label {absent:?} in:\n{screen}"
+            );
+        }
+
+        // The game clock is dim; the marker column sits two spaces after it.
+        let (marker_x, y) = find(buffer, "★ Bahari Pike");
+        let name_x = marker_x + "★ ".chars().count() as u16;
+        let time_x = marker_x - 7;
+        assert_eq!(buffer[(time_x, y)].symbol(), "1");
+        assert_eq!(buffer[(time_x, y)].fg, Color::DarkGray);
+
+        // Star is gold, the fish name keeps its rarity colour, zone is muted.
+        assert_eq!(buffer[(marker_x, y)].fg, Color::Rgb(255, 215, 0));
+        assert_eq!(buffer[(name_x, y)].fg, Color::LightBlue);
+        assert_eq!(
+            buffer[(name_x + "Bahari Pike".chars().count() as u16 + 1, y)].fg,
+            Color::DarkGray
+        );
+        // There is no selection, so nothing is rendered in inverse video.
+        assert!(
+            !buffer[(name_x, y)].modifier.contains(Modifier::REVERSED),
+            "log line should not be highlighted"
+        );
+
+        // A failed reel shows a red cross and a dark red fish name, regardless
+        // of rarity; the bait keeps its accent colour.
+        let (marker_x, y) = find(buffer, "✗ Mottled Gobi");
+        let name_x = marker_x + "✗ ".chars().count() as u16;
+        let time_x = marker_x - 7;
+        assert_eq!(buffer[(time_x, y)].fg, Color::DarkGray);
+        assert_eq!(buffer[(marker_x, y)].fg, Color::Red);
+        assert_eq!(buffer[(name_x, y)].fg, Color::Red);
+        let bait_x = name_x + "Mottled Gobi · Bahari Rivers · ".chars().count() as u16;
+        assert_eq!(buffer[(bait_x, y)].fg, Color::LightGreen);
+
+        let (marker_x, y) = find(buffer, "★ Bahari Pike");
+        let name_x = marker_x + "★ ".chars().count() as u16;
+        let bait_x = name_x + "Bahari Pike · Bahari Rivers · ".chars().count() as u16;
+        assert_eq!(buffer[(bait_x, y)].fg, Color::LightMagenta);
     }
 }
