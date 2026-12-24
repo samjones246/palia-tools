@@ -1,8 +1,8 @@
 use crate::proc::Proc;
 
-const GWORLD: usize = 0xB8A9828;
-const GNAMES: usize = 0xB64E3C0;
-const GOBJECTS: usize = 0xB71C7E0;
+const GWORLD: usize = 0xB84B928;
+const GNAMES: usize = 0xB5F04C0;
+const GOBJECTS: usize = 0xB6BE8E0;
 const CHUNK: usize = 0x10000;
 const ITEM_SZ: usize = 0x18;
 
