@@ -1,7 +1,11 @@
+use num_enum::TryFromPrimitive;
 use palia::{Inventory, InventoryKind, Item};
 
 use crate::{
-    palia::{AValeriaCharacter, FValeriaItem, UItemTypeDefinitionAsset},
+    palia::{
+        AValeriaCharacter, EItemCategory, EItemStorageCategory, FValeriaItem,
+        UItemTypeDefinitionAsset,
+    },
     remote::{Ctx, FName, SoftPtr},
 };
 use std::collections::{HashMap, HashSet};
@@ -136,13 +140,31 @@ fn resolve_item(
         return None;
     };
     let asset_name = item_type.asset_name(ctx)?.replace("DA_ItemType_", "");
+    let asset = item_type.get(ctx);
     // The in-game display name is optional; the asset name remains the identity
-    // used by tracking logic and persisted logs.
-    let display_name = item_type
-        .get(ctx)
+    // used by tracking logic and persisted logs. An unknown category byte only
+    // loses the tag, not the name.
+    let display_name = asset
+        .as_ref()
         .and_then(|asset| asset.display_name.resolve(ctx))
         .filter(|name| !name.is_empty());
-    let item = Item::new(asset_name, display_name);
+    let category = asset
+        .as_ref()
+        .and_then(|asset| EItemCategory::try_from_primitive(asset.category).ok())
+        .and_then(EItemCategory::to_item_category);
+    let storage_categories = asset
+        .as_ref()
+        .and_then(|asset| asset.can_store.get())
+        .map(|can_store| {
+            can_store
+                .iter(ctx)
+                .filter_map(|raw| EItemStorageCategory::try_from_primitive(raw).ok())
+                .filter_map(EItemStorageCategory::to_item_storage_category)
+                .collect()
+        })
+        .unwrap_or_default();
+    let item = Item::with_category(asset_name, display_name, category)
+        .with_storage_categories(storage_categories);
     cache.items.insert(key, item.clone());
     Some(item)
 }

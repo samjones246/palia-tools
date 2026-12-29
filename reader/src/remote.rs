@@ -25,6 +25,23 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/** Wraps a field whose decode failure must not fail the enclosing struct. */
+pub struct Maybe<T>(pub Option<T>);
+
+impl<T> Maybe<T> {
+    pub fn get(&self) -> Option<&T> {
+        self.0.as_ref()
+    }
+}
+
+impl<T: FromRemote> FromRemote for Maybe<T> {
+    const REMOTE_SIZE: usize = T::REMOTE_SIZE;
+
+    fn from_remote(ctx: &Ctx, addr: usize) -> Option<Self> {
+        Some(Self(T::from_remote(ctx, addr)))
+    }
+}
+
 /** Types which can be read from a remote process. */
 pub trait FromRemote: Sized {
     /** Size of this type in the remote process. */

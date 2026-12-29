@@ -34,11 +34,15 @@ pub fn write_storage_csv(path: impl AsRef<Path>, inventory: &Inventory) -> io::R
         (item.display_name().to_lowercase(), item.asset_name.clone())
     });
 
-    let mut out = String::from("asset_name,display_name,unstarred,starred,total\n");
+    let mut out = String::from("asset_name,display_name,category,unstarred,starred,total\n");
     for (item, (unstarred, starred)) in &items {
         out.push_str(&csv_field(&item.asset_name));
         out.push(',');
         out.push_str(&csv_field(item.display_name()));
+        out.push(',');
+        out.push_str(&csv_field(
+            item.category.map(palia::ItemCategory::label).unwrap_or(""),
+        ));
         out.push(',');
         out.push_str(&unstarred.to_string());
         out.push(',');
@@ -77,7 +81,7 @@ mod tests {
     use std::collections::HashMap;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use palia::Item;
+    use palia::{Item, ItemCategory};
 
     use super::*;
 
@@ -94,7 +98,11 @@ mod tests {
         let path = temp_path("storage-export");
         let inventory = Inventory::from(HashMap::from([
             (
-                Item::new("Fish_Comma", Some("Fish, \"Special\"".to_string())),
+                Item::with_category(
+                    "Fish_Comma",
+                    Some("Fish, \"Special\"".to_string()),
+                    Some(ItemCategory::Fish),
+                ),
                 (2, 1),
             ),
             (Item::new("Carrot", None), (3, 0)),
@@ -104,9 +112,9 @@ mod tests {
         assert_eq!(rows, 2);
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "asset_name,display_name,unstarred,starred,total\n\
-             Carrot,Carrot,3,0,3\n\
-             Fish_Comma,\"Fish, \"\"Special\"\"\",2,1,3\n"
+            "asset_name,display_name,category,unstarred,starred,total\n\
+             Carrot,Carrot,,3,0,3\n\
+             Fish_Comma,\"Fish, \"\"Special\"\"\",Fish,2,1,3\n"
         );
         fs::remove_file(path).ok();
     }

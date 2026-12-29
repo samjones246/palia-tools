@@ -504,9 +504,16 @@ fn storage(area: Rect, buf: &mut Buffer, state: &mut StorageState, cached: bool)
         .title_bottom(export_title.left_aligned());
 
     let selected = (!filtered.is_empty()).then_some(state.selected_index);
-    let items = filtered
-        .iter()
-        .map(|(item, (u, s))| format!("{}: {u}/{s}", item.display_name()));
+    let items = filtered.iter().map(|(item, (u, s))| {
+        let mut spans = vec![Span::raw(format!("{}: {u}/{s}", item.display_name()))];
+        if let Some(category) = item.category {
+            spans.push(Span::styled(
+                format!(" [{}]", category.label()),
+                Style::default().fg(Color::DarkGray),
+            ));
+        }
+        Line::from(spans)
+    });
     let list = List::new(items)
         .block(block)
         .highlight_style(Modifier::REVERSED);

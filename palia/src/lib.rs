@@ -31,6 +31,167 @@ pub fn time_period(hour: u32) -> &'static str {
     }
 }
 
+/// Item category from the game's `EItemCategory`, stored on
+/// `UVAL_ItemTypeDefinitionAsset.Category`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ItemCategory {
+    Consumable,
+    Material,
+    Equipment,
+    Customization,
+    Vegetable,
+    Fruit,
+    Fish,
+    Meat,
+    Spice,
+    Ingredient,
+    Storage,
+    Tool,
+    Crafter,
+    Junk,
+    Book,
+    Fertilizer,
+    Bug,
+    Seed,
+    Product,
+    Crop,
+    Gatherable,
+    Wallpaper,
+    FloorTiling,
+    ExteriorWallpaper,
+    Quest,
+    Instrument,
+    Sticker,
+    Nameplate,
+    Artifact,
+    Currency,
+    Animal,
+    Tint,
+    Treat,
+    ProfileIcon,
+    Spell,
+    Title,
+    SpellKit,
+    CombatBoost,
+    CombatGear,
+    MaterialPack,
+}
+
+impl ItemCategory {
+    /// Human-readable label, e.g. `FloorTiling` -> "Floor Tiling".
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Consumable => "Consumable",
+            Self::Material => "Material",
+            Self::Equipment => "Equipment",
+            Self::Customization => "Customization",
+            Self::Vegetable => "Vegetable",
+            Self::Fruit => "Fruit",
+            Self::Fish => "Fish",
+            Self::Meat => "Meat",
+            Self::Spice => "Spice",
+            Self::Ingredient => "Ingredient",
+            Self::Storage => "Storage",
+            Self::Tool => "Tool",
+            Self::Crafter => "Crafter",
+            Self::Junk => "Junk",
+            Self::Book => "Book",
+            Self::Fertilizer => "Fertilizer",
+            Self::Bug => "Bug",
+            Self::Seed => "Seed",
+            Self::Product => "Product",
+            Self::Crop => "Crop",
+            Self::Gatherable => "Gatherable",
+            Self::Wallpaper => "Wallpaper",
+            Self::FloorTiling => "Floor Tiling",
+            Self::ExteriorWallpaper => "Exterior Wallpaper",
+            Self::Quest => "Quest",
+            Self::Instrument => "Instrument",
+            Self::Sticker => "Sticker",
+            Self::Nameplate => "Nameplate",
+            Self::Artifact => "Artifact",
+            Self::Currency => "Currency",
+            Self::Animal => "Animal",
+            Self::Tint => "Tint",
+            Self::Treat => "Treat",
+            Self::ProfileIcon => "Profile Icon",
+            Self::Spell => "Spell",
+            Self::Title => "Title",
+            Self::SpellKit => "Spell Kit",
+            Self::CombatBoost => "Combat Boost",
+            Self::CombatGear => "Combat Gear",
+            Self::MaterialPack => "Material Pack",
+        }
+    }
+}
+
+impl std::fmt::Display for ItemCategory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.label())
+    }
+}
+
+/// Item storage category from the game's `EItemStorageCategory`, stored in
+/// `UVAL_ItemTypeDefinitionAsset.CanStore`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ItemStorageCategory {
+    Alchemy,
+    All,
+    Bugs,
+    Cooking,
+    Crops,
+    Decor,
+    Equipment,
+    Fish,
+    Gatherable,
+    Growables,
+    Knicknacks,
+    Lights,
+    Materials,
+    Plushes,
+    Products,
+    Seeds,
+    Sittables,
+    Sorted,
+    Surfaces,
+    Tints,
+    Treats,
+}
+
+impl ItemStorageCategory {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Alchemy => "Alchemy",
+            Self::All => "All",
+            Self::Bugs => "Bugs",
+            Self::Cooking => "Cooking",
+            Self::Crops => "Crops",
+            Self::Decor => "Decor",
+            Self::Equipment => "Equipment",
+            Self::Fish => "Fish",
+            Self::Gatherable => "Gatherable",
+            Self::Growables => "Growables",
+            Self::Knicknacks => "Knicknacks",
+            Self::Lights => "Lights",
+            Self::Materials => "Materials",
+            Self::Plushes => "Plushes",
+            Self::Products => "Products",
+            Self::Seeds => "Seeds",
+            Self::Sittables => "Sittables",
+            Self::Sorted => "Sorted",
+            Self::Surfaces => "Surfaces",
+            Self::Tints => "Tints",
+            Self::Treats => "Treats",
+        }
+    }
+}
+
+impl std::fmt::Display for ItemStorageCategory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.label())
+    }
+}
+
 /// A tracked item. `asset_name` is the `DA_ItemType_`-stripped asset name and
 /// is the stable identity (lookups and persisted logs); `display_name` is the
 /// in-game name when it could be resolved.
@@ -38,14 +199,33 @@ pub fn time_period(hour: u32) -> &'static str {
 pub struct Item {
     pub asset_name: String,
     pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<ItemCategory>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub storage_categories: Vec<ItemStorageCategory>,
 }
 
 impl Item {
     pub fn new(asset_name: impl Into<String>, display_name: Option<String>) -> Self {
+        Self::with_category(asset_name, display_name, None)
+    }
+
+    pub fn with_category(
+        asset_name: impl Into<String>,
+        display_name: Option<String>,
+        category: Option<ItemCategory>,
+    ) -> Self {
         Self {
             asset_name: asset_name.into(),
             display_name: display_name.filter(|name| !name.is_empty()),
+            category,
+            storage_categories: Vec::new(),
         }
+    }
+
+    pub fn with_storage_categories(mut self, storage_categories: Vec<ItemStorageCategory>) -> Self {
+        self.storage_categories = storage_categories;
+        self
     }
 
     /// The name to show to the user: the display name when available, otherwise
@@ -88,6 +268,10 @@ pub struct Inventory(HashMap<Item, (i32, i32)>);
 struct InventoryCountsRef<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     display_name: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    category: Option<ItemCategory>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    storage_categories: &'a Vec<ItemStorageCategory>,
     unstarred: i32,
     starred: i32,
 }
@@ -96,6 +280,10 @@ struct InventoryCountsRef<'a> {
 struct InventoryCounts {
     #[serde(default)]
     display_name: Option<String>,
+    #[serde(default)]
+    category: Option<ItemCategory>,
+    #[serde(default)]
+    storage_categories: Vec<ItemStorageCategory>,
     unstarred: i32,
     starred: i32,
 }
@@ -112,6 +300,8 @@ impl Serialize for Inventory {
                 &item.asset_name,
                 &InventoryCountsRef {
                     display_name: item.display_name.as_deref(),
+                    category: item.category,
+                    storage_categories: &item.storage_categories,
                     unstarred: *unstarred,
                     starred: *starred,
                 },
@@ -132,7 +322,8 @@ impl<'de> Deserialize<'de> for Inventory {
                 .into_iter()
                 .map(|(asset_name, counts)| {
                     (
-                        Item::new(asset_name, counts.display_name),
+                        Item::with_category(asset_name, counts.display_name, counts.category)
+                            .with_storage_categories(counts.storage_categories),
                         (counts.unstarred, counts.starred),
                     )
                 })
@@ -208,7 +399,10 @@ impl Inventory {
         self.0.iter().all(|(item, counts)| {
             other_by_asset.get(item.asset_name.as_str()).is_some_and(
                 |(other_item, other_counts)| {
-                    item.display_name == other_item.display_name && counts == *other_counts
+                    item.display_name == other_item.display_name
+                        && item.category == other_item.category
+                        && item.storage_categories == other_item.storage_categories
+                        && counts == *other_counts
                 },
             )
         })
@@ -316,5 +510,118 @@ mod tests {
         assert_eq!(diff.unstarred_count_of_asset("Bug_Worm"), -1);
         assert_eq!(diff.unstarred_count_of_asset("Carrot"), 0);
         assert_eq!(diff.unstarred_count_of_asset("Fish_AlbinoEel"), 1);
+    }
+
+    #[test]
+    fn item_category_labels_are_human_readable() {
+        assert_eq!(ItemCategory::Fish.label(), "Fish");
+        assert_eq!(ItemCategory::FloorTiling.label(), "Floor Tiling");
+        assert_eq!(ItemCategory::SpellKit.to_string(), "Spell Kit");
+    }
+
+    #[test]
+    fn item_storage_category_labels_are_human_readable() {
+        assert_eq!(ItemStorageCategory::Fish.label(), "Fish");
+        assert_eq!(ItemStorageCategory::Knicknacks.to_string(), "Knicknacks");
+    }
+
+    #[test]
+    fn inventory_round_trips_storage_categories() {
+        let inventory = Inventory::from(HashMap::from([(
+            Item::with_category(
+                "Carrot",
+                Some("Carrot".to_string()),
+                Some(ItemCategory::Vegetable),
+            )
+            .with_storage_categories(vec![
+                ItemStorageCategory::Crops,
+                ItemStorageCategory::Growables,
+            ]),
+            (2, 1),
+        )]));
+
+        let json = serde_json::to_string(&inventory).unwrap();
+        assert!(
+            json.contains("\"storage_categories\":[\"Crops\",\"Growables\"]"),
+            "{json}"
+        );
+        let decoded: Inventory = serde_json::from_str(&json).unwrap();
+        let item = decoded.entries().next().unwrap().0;
+        assert_eq!(
+            item.storage_categories,
+            vec![ItemStorageCategory::Crops, ItemStorageCategory::Growables]
+        );
+    }
+
+    #[test]
+    fn legacy_inventory_without_storage_categories_still_loads() {
+        let json =
+            r#"{"Bug_Worm":{"display_name":"Worm","category":"Bug","unstarred":1,"starred":0}}"#;
+        let inventory: Inventory = serde_json::from_str(json).unwrap();
+        let item = inventory.entries().next().unwrap().0;
+        assert_eq!(item.category, Some(ItemCategory::Bug));
+        assert!(item.storage_categories.is_empty());
+    }
+
+    #[test]
+    fn same_contents_includes_storage_categories() {
+        let with_storage = Inventory::from(HashMap::from([(
+            Item::with_category("Carrot", Some("Carrot".to_string()), None)
+                .with_storage_categories(vec![ItemStorageCategory::Crops]),
+            (1, 0),
+        )]));
+        let without_storage = Inventory::from(HashMap::from([(
+            Item::with_category("Carrot", Some("Carrot".to_string()), None),
+            (1, 0),
+        )]));
+
+        assert_eq!(with_storage, without_storage);
+        assert!(!with_storage.same_contents(&without_storage));
+    }
+
+    #[test]
+    fn inventory_round_trips_category() {
+        let inventory = Inventory::from(HashMap::from([(
+            Item::with_category(
+                "Carrot",
+                Some("Carrot".to_string()),
+                Some(ItemCategory::Vegetable),
+            ),
+            (2, 1),
+        )]));
+
+        let json = serde_json::to_string(&inventory).unwrap();
+        assert!(json.contains("\"category\":\"Vegetable\""), "{json}");
+        let decoded: Inventory = serde_json::from_str(&json).unwrap();
+        let item = decoded.entries().next().unwrap().0;
+        assert_eq!(item.category, Some(ItemCategory::Vegetable));
+    }
+
+    #[test]
+    fn legacy_inventory_without_category_still_loads() {
+        let json = r#"{"Bug_Worm":{"display_name":"Worm","unstarred":1,"starred":0}}"#;
+        let inventory: Inventory = serde_json::from_str(json).unwrap();
+        let item = inventory.entries().next().unwrap().0;
+        assert_eq!(item.display_name(), "Worm");
+        assert_eq!(item.category, None);
+    }
+
+    #[test]
+    fn same_contents_includes_category() {
+        let with_category = Inventory::from(HashMap::from([(
+            Item::with_category(
+                "Carrot",
+                Some("Carrot".to_string()),
+                Some(ItemCategory::Vegetable),
+            ),
+            (1, 0),
+        )]));
+        let without_category = Inventory::from(HashMap::from([(
+            Item::new("Carrot", Some("Carrot".to_string())),
+            (1, 0),
+        )]));
+
+        assert_eq!(with_category, without_category);
+        assert!(!with_category.same_contents(&without_category));
     }
 }

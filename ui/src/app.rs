@@ -1355,6 +1355,60 @@ mod tests {
     }
 
     #[test]
+    fn storage_items_show_category_tag() {
+        use palia::ItemCategory;
+        use ratatui::{Terminal, backend::TestBackend, style::Color};
+
+        let inventory = Inventory::from(HashMap::from([
+            (
+                Item::with_category(
+                    "Carrot",
+                    Some("Carrot".to_string()),
+                    Some(ItemCategory::Vegetable),
+                ),
+                (2, 1),
+            ),
+            (Item::new("Mystery", None), (1, 0)),
+        ]));
+        let inventories = HashMap::from([(InventoryKind::PrimaryStorage, inventory)]);
+        let mut app = App {
+            sub_menu: Some(SubMenu::Storage(StorageState {
+                inventories,
+                ..StorageState::default()
+            })),
+            ..App::default()
+        };
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        terminal.draw(|f| crate::ui::ui(f, &mut app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let screen: String = (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        assert!(screen.contains("Carrot: 2/1 [Vegetable]"), "{screen}");
+        assert!(screen.contains("Mystery: 1/0"), "{screen}");
+        assert!(!screen.contains("Mystery: 1/0 ["), "{screen}");
+
+        // The category tag is muted while the name/counts stay normal.
+        let (tag_x, tag_y) = (0..buffer.area.height)
+            .find_map(|y| {
+                let row: String = (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect();
+                row.find("[Vegetable]")
+                    .map(|byte| (row[..byte].chars().count() as u16, y))
+            })
+            .expect("category tag not found");
+        assert_eq!(buffer[(tag_x, tag_y)].fg, Color::DarkGray);
+    }
+
+    #[test]
     fn fishing_render_groups_extra_loot_under_catch() {
         use ratatui::{Terminal, backend::TestBackend};
 

@@ -1,7 +1,7 @@
 use num_enum::TryFromPrimitive;
 
 use crate::{
-    remote::{FName, FString, FText, Ptr, SoftPtr, TArray, WeakPtr},
+    remote::{FName, FString, FText, Maybe, Ptr, SoftPtr, TArray, WeakPtr},
     remote_enum, remote_struct, uobject,
 };
 
@@ -31,6 +31,160 @@ pub enum ItemQuality {
 }
 remote_enum!(ItemQuality);
 
+#[derive(Debug, PartialEq, Eq, Clone, Copy, PartialOrd, Ord, TryFromPrimitive)]
+#[repr(u8)]
+pub enum EItemCategory {
+    NotSpecified,
+    Consumable,
+    Material,
+    Equipment,
+    Customization,
+    Vegetable,
+    Fruit,
+    Fish,
+    Meat,
+    Spice,
+    Ingredient,
+    Storage,
+    Tool,
+    Crafter,
+    Junk,
+    Book,
+    Fertilizer,
+    Bug,
+    Seed,
+    Product,
+    Crop,
+    Gatherable,
+    Wallpaper,
+    FloorTiling,
+    ExteriorWallpaper,
+    Quest,
+    Instrument,
+    Sticker,
+    Nameplate,
+    Artifact,
+    Currency,
+    Animal,
+    Tint,
+    Treat,
+    ProfileIcon,
+    Spell,
+    Title,
+    SpellKit,
+    CombatBoost,
+    CombatGear,
+    MaterialPack,
+}
+remote_enum!(EItemCategory);
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, PartialOrd, Ord, TryFromPrimitive)]
+#[repr(u8)]
+pub enum EItemStorageCategory {
+    NotSpecified,
+    Alchemy,
+    All,
+    Bugs,
+    Cooking,
+    Crops,
+    Decor,
+    Equipment,
+    Fish,
+    Gatherable,
+    Growables,
+    Knicknacks,
+    Lights,
+    Materials,
+    Plushes,
+    Products,
+    Seeds,
+    Sittables,
+    Sorted,
+    Surfaces,
+    Tints,
+    Treats,
+}
+remote_enum!(EItemStorageCategory);
+
+impl EItemStorageCategory {
+    pub fn to_item_storage_category(self) -> Option<palia::ItemStorageCategory> {
+        Some(match self {
+            Self::NotSpecified => return None,
+            Self::Alchemy => palia::ItemStorageCategory::Alchemy,
+            Self::All => palia::ItemStorageCategory::All,
+            Self::Bugs => palia::ItemStorageCategory::Bugs,
+            Self::Cooking => palia::ItemStorageCategory::Cooking,
+            Self::Crops => palia::ItemStorageCategory::Crops,
+            Self::Decor => palia::ItemStorageCategory::Decor,
+            Self::Equipment => palia::ItemStorageCategory::Equipment,
+            Self::Fish => palia::ItemStorageCategory::Fish,
+            Self::Gatherable => palia::ItemStorageCategory::Gatherable,
+            Self::Growables => palia::ItemStorageCategory::Growables,
+            Self::Knicknacks => palia::ItemStorageCategory::Knicknacks,
+            Self::Lights => palia::ItemStorageCategory::Lights,
+            Self::Materials => palia::ItemStorageCategory::Materials,
+            Self::Plushes => palia::ItemStorageCategory::Plushes,
+            Self::Products => palia::ItemStorageCategory::Products,
+            Self::Seeds => palia::ItemStorageCategory::Seeds,
+            Self::Sittables => palia::ItemStorageCategory::Sittables,
+            Self::Sorted => palia::ItemStorageCategory::Sorted,
+            Self::Surfaces => palia::ItemStorageCategory::Surfaces,
+            Self::Tints => palia::ItemStorageCategory::Tints,
+            Self::Treats => palia::ItemStorageCategory::Treats,
+        })
+    }
+}
+
+impl EItemCategory {
+    /// Maps the raw game category to the shared item metadata. Returns None for
+    /// `NotSpecified`, which is not a useful tag.
+    pub fn to_item_category(self) -> Option<palia::ItemCategory> {
+        Some(match self {
+            Self::NotSpecified => return None,
+            Self::Consumable => palia::ItemCategory::Consumable,
+            Self::Material => palia::ItemCategory::Material,
+            Self::Equipment => palia::ItemCategory::Equipment,
+            Self::Customization => palia::ItemCategory::Customization,
+            Self::Vegetable => palia::ItemCategory::Vegetable,
+            Self::Fruit => palia::ItemCategory::Fruit,
+            Self::Fish => palia::ItemCategory::Fish,
+            Self::Meat => palia::ItemCategory::Meat,
+            Self::Spice => palia::ItemCategory::Spice,
+            Self::Ingredient => palia::ItemCategory::Ingredient,
+            Self::Storage => palia::ItemCategory::Storage,
+            Self::Tool => palia::ItemCategory::Tool,
+            Self::Crafter => palia::ItemCategory::Crafter,
+            Self::Junk => palia::ItemCategory::Junk,
+            Self::Book => palia::ItemCategory::Book,
+            Self::Fertilizer => palia::ItemCategory::Fertilizer,
+            Self::Bug => palia::ItemCategory::Bug,
+            Self::Seed => palia::ItemCategory::Seed,
+            Self::Product => palia::ItemCategory::Product,
+            Self::Crop => palia::ItemCategory::Crop,
+            Self::Gatherable => palia::ItemCategory::Gatherable,
+            Self::Wallpaper => palia::ItemCategory::Wallpaper,
+            Self::FloorTiling => palia::ItemCategory::FloorTiling,
+            Self::ExteriorWallpaper => palia::ItemCategory::ExteriorWallpaper,
+            Self::Quest => palia::ItemCategory::Quest,
+            Self::Instrument => palia::ItemCategory::Instrument,
+            Self::Sticker => palia::ItemCategory::Sticker,
+            Self::Nameplate => palia::ItemCategory::Nameplate,
+            Self::Artifact => palia::ItemCategory::Artifact,
+            Self::Currency => palia::ItemCategory::Currency,
+            Self::Animal => palia::ItemCategory::Animal,
+            Self::Tint => palia::ItemCategory::Tint,
+            Self::Treat => palia::ItemCategory::Treat,
+            Self::ProfileIcon => palia::ItemCategory::ProfileIcon,
+            Self::Spell => palia::ItemCategory::Spell,
+            Self::Title => palia::ItemCategory::Title,
+            Self::SpellKit => palia::ItemCategory::SpellKit,
+            Self::CombatBoost => palia::ItemCategory::CombatBoost,
+            Self::CombatGear => palia::ItemCategory::CombatGear,
+            Self::MaterialPack => palia::ItemCategory::MaterialPack,
+        })
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Clone, PartialOrd, Ord, TryFromPrimitive)]
 #[repr(u8)]
 pub enum TimePeriod {
@@ -55,7 +209,9 @@ remote_struct! {
     /** class UVAL_ItemTypeDefinitionAsset */
     pub struct UItemTypeDefinitionAsset [size = 0x09F8] {
         0x0098 => pub display_name: FText,
+        0x0571 => pub category: u8,
         0x0588 => pub sell_value_config: FDataTableRowHandle,
+        0x0720 => pub can_store: Maybe<TArray<u8>>,
     }
 }
 uobject!(UItemTypeDefinitionAsset);
